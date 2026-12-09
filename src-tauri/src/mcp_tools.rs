@@ -394,7 +394,7 @@ pub fn mcp_tools_schema() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "page": { "type": "string", "enum": ["scope", "conn", "lab", "config", "terminal", "about"] },
+                    "page": { "type": "string", "enum": ["scope", "control", "conn", "lab", "config", "terminal", "about"] },
                     "bring_to_front": { "type": "boolean" },
                     "scope_view": {
                         "type": "object",
@@ -449,7 +449,7 @@ pub fn mcp_tools_schema() -> Vec<Value> {
                             "list_ports", "connect_serial", "connect_udp", "connect_tcp", "disconnect",
                             "load_csv", "replay_csv", "restart_replay", "set_replay_speed",
                             "pause", "resume", "clear_buffer", "clear_console", "read_console",
-                            "set_mode", "set_spike_filter", "send_command"
+                            "set_mode", "set_spike_filter", "send_command", "send_foc_cmd", "send_hex"
                         ]
                     },
                     "port": { "type": "string" },
@@ -469,10 +469,13 @@ pub fn mcp_tools_schema() -> Vec<Value> {
                     "adopt_csv_headers": { "type": "boolean" },
                     "replay_speed": { "type": "number" },
                     "start_mode": { "type": "string", "enum": ["zero", "t1", "t2"] },
-                    "operating_mode": { "type": "string", "enum": ["normal", "motor_id"] },
+                    "operating_mode": { "type": "string" },
                     "spike_filter_enabled": { "type": "boolean" },
                     "spike_threshold": { "type": "number" },
-                    "command": { "type": "string" }
+                    "command": { "type": "string" },
+                    "cmd_id": { "type": "integer", "description": "koitoyuu 4310 二进制协议命令号 (0x01..0xFF)，组帧 FF FE <cmd_id> <f32_le>" },
+                    "value": { "type": "number", "description": "koitoyuu 4310 二进制协议 float32 参数值（默认 0.0）" },
+                    "hex": { "type": "string", "description": "原始十六进制字节流（如 '4F 54 41 01'）" }
                 },
                 "required": ["action"]
             }
@@ -2337,14 +2340,10 @@ pub fn execute_mcp_tool(
                     let m = args
                         .get("operating_mode")
                         .and_then(|v| v.as_str())
-                        .unwrap_or("normal");
+                        .unwrap_or("grp_3");
                     {
                         let mut prof = eng.profile.write().unwrap();
-                        prof.operating_mode = if m == "motor_id" {
-                            "motor_id".to_string()
-                        } else {
-                            "normal".to_string()
-                        };
+                        prof.operating_mode = m.to_string();
                         prof.save(None)?;
                     }
                     if let Some(h) = hooks {
@@ -2377,6 +2376,58 @@ pub fn execute_mcp_tool(
                     match eng.send_serial_command(cmd) {
                         Ok(()) => Ok(json!({ "status": "sent", "command": cmd })),
                         Err(e) => Ok(json!({ "status": "serial_not_connected", "detail": e })),
+                    }
+                }
+                "send_foc_cmd" => {
+                    let cmd_id_u64 = args
+                        .get("cmd_id")
+                        .and_then(|v| {
+                            v.as_u64().or_else(|| {
+                                v.as_str().and_then(|s| {
+                                    let t = s.trim();
+                                    if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+                                        u64::from_str_radix(hex, 16).ok()
+                                    } else {
+                                        t.parse::<u64>().ok()
+                                    }
+                                })
+                            })
+                        })
+                        .ok_or("缺少有效 cmd_id (0..255)")?;
+                    if cmd_id_u64 > 255 {
+                        return Err("cmd_id 必须在 0..255 范围内".to_string());
+                    }
+                    let cmd_id = cmd_id_u64 as u8;
+                    let value = args
+                        .get("value")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0) as f32;
+                    match eng.send_foc_cmd(cmd_id, value) {
+                        Ok(frame) => {
+                            let hex_str = frame
+                                .iter()
+                                .map(|b| format!("{:02X}", b))
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            Ok(json!({
+                                "status": "sent",
+                                "cmd_id": cmd_id,
+                                "cmd_hex": format!("0x{:02X}", cmd_id),
+                                "value": value,
+                                "frame_hex": hex_str
+                            }))
+                        }
+                        Err(e) => Ok(json!({ "status": "serial_not_connected", "detail": e })),
+                    }
+                }
+                "send_hex" => {
+                    let hex = args
+                        .get("hex")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    match eng.send_hex_string(hex) {
+                        Ok(bytes) => Ok(json!({ "status": "sent", "len": bytes.len() })),
+                        Err(e) => Ok(json!({ "status": "error", "detail": e })),
                     }
                 }
                 _ => Err(format!("未知操作 '{}'", act)),

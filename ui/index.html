@@ -35,6 +35,7 @@
     <symbol id="ic-replay" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></symbol>
     <symbol id="ic-origin" viewBox="0 0 24 24"><line x1="5" y1="4" x2="5" y2="20"/><polygon points="10 6 20 12 10 18 10 6"/></symbol>
     <symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></symbol>
+    <symbol id="ic-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></symbol>
   </svg>
 
   <div class="app-shell" id="appRoot">
@@ -99,11 +100,26 @@
       <div class="tb-sep"></div>
 
       <div class="tb-group">
-        <span class="tb-label">工况</span>
-        <select id="selMode" style="width:118px">
-          <option value="normal">电机正常运行</option>
-          <option value="motor_id">电机参数辨识</option>
+        <span class="tb-label">VOFA组</span>
+        <select id="selMode" style="width:136px" title="切换 koitoyuu 4310 固件 8 组 VOFA 通道（自动发送 0x31 并切换12通道映射）">
+          <option value="grp_0">组0: V/F 开环</option>
+          <option value="grp_1">组1: I/F 强拖</option>
+          <option value="grp_2">组2: 电流环整定</option>
+          <option value="grp_3" selected>组3: 速度环整定</option>
+          <option value="grp_4">组4: 位置环整定</option>
+          <option value="grp_5">组5: 无感 SMO</option>
+          <option value="grp_6">组6: 零点校准</option>
+          <option value="grp_7">组7: 齿槽标定</option>
         </select>
+      </div>
+
+      <div class="tb-sep"></div>
+
+      <div class="tb-group" title="安全约定：任何切模式操作均会失能，必须点击「使能(0x01)」才启动电机">
+        <button class="btn btn-foc-enable" id="btnFocEnableTop" style="height:26px;padding:0 10px">使能</button>
+        <button class="btn btn-foc-stop" id="btnFocStopTop" style="height:26px;padding:0 9px">停止</button>
+        <button class="btn btn-foc-estop" id="btnFocEstopTop" style="height:26px;padding:0 9px">急停</button>
+        <span class="foc-state-pill is-disabled" id="focTopStatePill">已失能(待按使能) · IDLE 空闲</span>
       </div>
 
       <div class="tb-sep"></div>
@@ -160,6 +176,10 @@
           <svg class="svg-ic"><use href="#ic-wave"/></svg>
           <span>示波</span>
         </button>
+        <button class="rail-btn" data-page="control" title="koitoyuu 24V 4310 FOC 控制与调参台 (7字节二进制协议)">
+          <svg class="svg-ic"><use href="#ic-cpu"/></svg>
+          <span>控制</span>
+        </button>
         <button class="rail-btn" data-page="conn" title="端口 · 波特率 · VOFA+ 多协议连接配置">
           <svg class="svg-ic"><use href="#ic-plug"/></svg>
           <span>连接</span>
@@ -210,6 +230,274 @@
           </div>
         </section>
 
+        <!-- ================= PAGE: koitoyuu 24V 4310 FOC CONTROL CONSOLE ================= -->
+        <section class="page-view foc-ctrl-page" id="page-control">
+          <!-- Top Safety & Mode Banner -->
+          <div class="foc-ctrl-banner">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <strong style="font-size:13.5px;color:var(--text-primary)">koitoyuu 24V 4310 FOC 控制台</strong>
+              <span class="foc-state-pill is-disabled" id="focCtrlStatePill">已失能(待按使能) · IDLE 空闲</span>
+              <span class="tb-label">安全逻辑：切模式必失能 (moto_Stop)，必须按「使能 0x01」才输出 PWM</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <button class="btn btn-foc-enable" id="btnFocEnableCtrl" style="height:30px;padding:0 16px">使能启动 (0x01)</button>
+              <button class="btn btn-foc-stop" id="btnFocStopCtrl" style="height:30px;padding:0 14px">停止失能 (0x02)</button>
+              <button class="btn btn-foc-estop" id="btnFocEstopCtrl" style="height:30px;padding:0 14px">紧急急停 (0xFF)</button>
+            </div>
+          </div>
+
+          <div class="foc-ctrl-grid">
+            <!-- Card 1: Mode Switch & VOFA Group -->
+            <div class="panel-card">
+              <div class="panel-card-hdr">
+                <span class="panel-card-title">1. 工作模式切换 & VOFA 通道组同步</span>
+                <label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px">
+                  <input type="checkbox" id="focChkAutoGrp" checked />
+                  <span>切模式自动同步 VOFA 组</span>
+                </label>
+              </div>
+              <div style="padding:10px 12px;display:flex;flex-direction:column;gap:10px">
+                <div class="foc-mode-grid">
+                  <button class="btn foc-mode-btn is-active" data-foc-mode="idle">0x03 IDLE</button>
+                  <button class="btn foc-mode-btn" data-foc-mode="vf">0x04 V/F 开环</button>
+                  <button class="btn foc-mode-btn" data-foc-mode="if_mode">0x63 I/F 强拖</button>
+                  <button class="btn foc-mode-btn" data-foc-mode="current">0x07 电流环</button>
+                  <button class="btn foc-mode-btn" data-foc-mode="speed">0x08 速度环</button>
+                  <button class="btn foc-mode-btn" data-foc-mode="position">0x09 位置环</button>
+                  <button class="btn foc-mode-btn" data-foc-mode="sensorless">0x66 无感速度</button>
+                  <button class="btn foc-mode-btn" data-foc-quick-cmd="06" data-foc-val="0" data-foc-label="复位开环流程">0x06 复位开环</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;padding-top:4px;border-top:1px solid var(--border)">
+                  <span class="tb-label">VOFA 组 (0x31):</span>
+                  <select id="focSelVofaGrp" style="flex:1">
+                    <option value="0">组0: V/F 开环 (ol_fe / rpm / Ia,Ib,Ic / Id,Iq / |U| / stage)</option>
+                    <option value="1">组1: I/F 强拖 (if_tgt / rpm / if_iq / Iq / E_mag / smo_rpm / State)</option>
+                    <option value="2">组2: 电流环整定 (Id,Iq / tgt / Ud,Uq / |U| / Kp,Ki / Ia,Ib,Ic)</option>
+                    <option value="3" selected>组3: 速度环整定 (spd_tgt / rpm / spd_ref / Iq_tgt,Iq / |U| / lpf)</option>
+                    <option value="4">组4: 位置环整定 (pos_tgt,ref / th_enc / pos_err / rpm / Iq / Mode,State)</option>
+                    <option value="5">组5: 无感 SMO (smo_th / wt / err / smo_rpm,rpm / E_mag / pll / lock)</option>
+                    <option value="6">组6: 零点校准 (theta_off / dir / calib_ok,res / ang_diff / Id,Iq)</option>
+                    <option value="7">组7: 齿槽标定 (cog_st / bad / raw,amp,comp / bin,cov / pos_err)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 2: Real-Time Target Sliders -->
+            <div class="panel-card">
+              <div class="panel-card-hdr">
+                <span class="panel-card-title">2. 核心目标给定（电流硬限幅 ±1.5 A）</span>
+                <div style="display:flex;gap:5px">
+                  <button class="btn" data-foc-quick-cmd="15" data-foc-val="0" data-foc-label="转速归零" style="height:22px;font-size:11px">转速=0</button>
+                  <button class="btn" data-foc-quick-cmd="21" data-foc-val="0" data-foc-label="Iq归零" style="height:22px;font-size:11px">Iq=0</button>
+                  <button class="btn" data-foc-quick-cmd="57" data-foc-val="0" data-foc-label="位置归零" style="height:22px;font-size:11px">位置=0</button>
+                </div>
+              </div>
+              <div style="padding:10px 12px;display:flex;flex-direction:column;gap:9px">
+                <div class="foc-slider-row">
+                  <span class="tb-label">目标转速 (0x15)</span>
+                  <input type="range" id="focRngRpm" min="-1500" max="1500" step="10" value="0" style="accent-color:var(--accent)" />
+                  <input type="number" id="focInpRpm" class="mono" value="0" step="10" />
+                  <button class="btn" data-foc-send-input="focInpRpm" data-foc-cmd="15" data-foc-label="目标转速 RPM">发送</button>
+                </div>
+                <div class="foc-slider-row">
+                  <span class="tb-label">Iq 目标 (0x21)</span>
+                  <input type="range" id="focRngIq" min="-1.5" max="1.5" step="0.05" value="0" style="accent-color:#10B981" />
+                  <input type="number" id="focInpIq" class="mono" value="0" min="-1.5" max="1.5" step="0.05" />
+                  <button class="btn" data-foc-send-input="focInpIq" data-foc-cmd="21" data-foc-label="Iq目标 A">发送</button>
+                </div>
+                <div class="foc-slider-row">
+                  <span class="tb-label">Id 目标 (0x20)</span>
+                  <input type="range" id="focRngId" min="-1.5" max="1.5" step="0.05" value="0" style="accent-color:#38BDF8" />
+                  <input type="number" id="focInpId" class="mono" value="0" min="-1.5" max="1.5" step="0.05" />
+                  <button class="btn" data-foc-send-input="focInpId" data-foc-cmd="20" data-foc-label="Id目标 A">发送</button>
+                </div>
+                <div class="foc-slider-row">
+                  <span class="tb-label">位置目标 (0x57)</span>
+                  <input type="range" id="focRngPos" min="-12.56" max="12.56" step="0.1" value="0" style="accent-color:#A855F7" />
+                  <input type="number" id="focInpPos" class="mono" value="0" step="0.1" />
+                  <button class="btn" data-foc-send-input="focInpPos" data-foc-cmd="57" data-foc-label="位置目标 rad">发送</button>
+                </div>
+                <div class="foc-quick-chips">
+                  <span class="tb-label">位置快捷:</span>
+                  <button class="btn" data-foc-quick-cmd="57" data-foc-val="-6.2832" data-foc-label="位置 -2π" style="height:22px;font-size:11px">-2π</button>
+                  <button class="btn" data-foc-quick-cmd="57" data-foc-val="-3.1416" data-foc-label="位置 -π" style="height:22px;font-size:11px">-π</button>
+                  <button class="btn" data-foc-quick-cmd="57" data-foc-val="0" data-foc-label="位置 0" style="height:22px;font-size:11px">0</button>
+                  <button class="btn" data-foc-quick-cmd="57" data-foc-val="3.1416" data-foc-label="位置 +π" style="height:22px;font-size:11px">+π</button>
+                  <button class="btn" data-foc-quick-cmd="57" data-foc-val="6.2832" data-foc-label="位置 +2π" style="height:22px;font-size:11px">+2π</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 3: Closed-Loop PI & Bandwidth Tuning -->
+            <div class="panel-card">
+              <div class="panel-card-hdr">
+                <span class="panel-card-title">3. 电流环 / 速度环 / 位置环在线整定</span>
+                <button class="btn" data-foc-quick-cmd="43" data-foc-val="0" data-foc-label="清电流环积分" style="height:22px;font-size:11px">清电流积分 (0x43)</button>
+              </div>
+              <div style="padding:10px 12px;display:flex;flex-direction:column;gap:10px">
+                <div class="foc-param-grid">
+                  <div class="foc-param-item">
+                    <span class="tb-label">电流带宽 (0x44)</span>
+                    <input type="number" id="focInpCurBw" class="mono" value="100" step="10" />
+                    <button class="btn" data-foc-send-input="focInpCurBw" data-foc-cmd="44" data-foc-label="电流环带宽 Hz">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">转速低通 (0x33)</span>
+                    <input type="number" id="focInpLpfFc" class="mono" value="40" step="5" />
+                    <button class="btn" data-foc-send-input="focInpLpfFc" data-foc-cmd="33" data-foc-label="转速低通fc Hz">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">电流 Kp (0x40)</span>
+                    <input type="number" id="focInpCurKp" class="mono" value="3.34" step="0.1" />
+                    <button class="btn" data-foc-send-input="focInpCurKp" data-foc-cmd="40" data-foc-label="电流环Kp">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">电流 Ki (0x41)</span>
+                    <input type="number" id="focInpCurKi" class="mono" value="0.168" step="0.01" />
+                    <button class="btn" data-foc-send-input="focInpCurKi" data-foc-cmd="41" data-foc-label="电流环Ki">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">速度 Kp (0x46)</span>
+                    <input type="number" id="focInpSpdKp" class="mono" value="0.002" step="0.0005" />
+                    <button class="btn" data-foc-send-input="focInpSpdKp" data-foc-cmd="46" data-foc-label="速度环Kp">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">速度 Ki (0x47)</span>
+                    <input type="number" id="focInpSpdKi" class="mono" value="0.01" step="0.002" />
+                    <button class="btn" data-foc-send-input="focInpSpdKi" data-foc-cmd="47" data-foc-label="速度环Ki">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">位置 Kp (0x59)</span>
+                    <input type="number" id="focInpPosKp" class="mono" value="80" step="5" />
+                    <button class="btn" data-foc-send-input="focInpPosKp" data-foc-cmd="59" data-foc-label="位置环Kp">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">位置限速 (0x5A)</span>
+                    <input type="number" id="focInpPosVmax" class="mono" value="300" step="20" />
+                    <button class="btn" data-foc-send-input="focInpPosVmax" data-foc-cmd="5A" data-foc-label="位置环Vmax">设</button>
+                  </div>
+                </div>
+                <div class="foc-quick-chips" style="padding-top:4px;border-top:1px solid var(--border)">
+                  <button class="btn" data-foc-quick-cmd="32" data-foc-val="1" data-foc-label="速度外环开">速度外环 开</button>
+                  <button class="btn" data-foc-quick-cmd="32" data-foc-val="0" data-foc-label="速度外环关">速度外环 关</button>
+                  <button class="btn" data-foc-quick-cmd="58" data-foc-val="1" data-foc-label="位置环开">位置环 开</button>
+                  <button class="btn" data-foc-quick-cmd="58" data-foc-val="0" data-foc-label="位置环关">位置环 关</button>
+                  <button class="btn" data-foc-quick-cmd="42" data-foc-val="1" data-foc-label="角度源=编码器">角度源: 编码器</button>
+                  <button class="btn" data-foc-quick-cmd="42" data-foc-val="0" data-foc-label="角度源=开环">角度源: 开环</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 4: I/F & Sensorless SMO / PLL -->
+            <div class="panel-card">
+              <div class="panel-card-hdr">
+                <span class="panel-card-title">4. I/F 强拖与无感 SMO / PLL 调参</span>
+                <div style="display:flex;gap:5px">
+                  <button class="btn btn-primary" data-foc-quick-cmd="67" data-foc-val="1" data-foc-label="手动切SMO闭环" style="height:22px;font-size:11px">切 SMO 闭环 (0x67)</button>
+                  <button class="btn" data-foc-quick-cmd="65" data-foc-val="0" data-foc-label="退出I/F" style="height:22px;font-size:11px">退 I/F (0x65)</button>
+                </div>
+              </div>
+              <div style="padding:10px 12px;display:flex;flex-direction:column;gap:10px">
+                <div class="foc-param-grid">
+                  <div class="foc-param-item">
+                    <span class="tb-label">I/F 转速 (0x64)</span>
+                    <input type="number" id="focInpIfRpm" class="mono" value="300" step="20" />
+                    <button class="btn" data-foc-send-input="focInpIfRpm" data-foc-cmd="64" data-foc-label="I/F转速">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">I/F Iq (0x68)</span>
+                    <input type="number" id="focInpIfIq" class="mono" value="0.45" min="-1.5" max="1.5" step="0.05" />
+                    <button class="btn" data-foc-send-input="focInpIfIq" data-foc-cmd="68" data-foc-label="I/F Iq">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">I/F 升频 (0x69)</span>
+                    <input type="number" id="focInpIfAcc" class="mono" value="150" step="10" />
+                    <button class="btn" data-foc-send-input="focInpIfAcc" data-foc-cmd="69" data-foc-label="I/F升频">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">母线 Vdc (0x5E)</span>
+                    <input type="number" id="focInpVdc" class="mono" value="24" step="0.5" />
+                    <button class="btn" data-foc-send-input="focInpVdc" data-foc-cmd="5E" data-foc-label="母线电压">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">PLL Kp (0x6A)</span>
+                    <input type="number" id="focInpPllKp" class="mono" value="120" step="10" />
+                    <button class="btn" data-foc-send-input="focInpPllKp" data-foc-cmd="6A" data-foc-label="PLL Kp">设</button>
+                  </div>
+                  <div class="foc-param-item">
+                    <span class="tb-label">PLL Ki (0x6B)</span>
+                    <input type="number" id="focInpPllKi" class="mono" value="3600" step="200" />
+                    <button class="btn" data-foc-send-input="focInpPllKi" data-foc-cmd="6B" data-foc-label="PLL Ki">设</button>
+                  </div>
+                </div>
+                <div class="foc-quick-chips" style="padding-top:4px;border-top:1px solid var(--border)">
+                  <button class="btn" data-foc-quick-cmd="5B" data-foc-val="1" data-foc-label="SMO观测开">SMO观测 开</button>
+                  <button class="btn" data-foc-quick-cmd="5B" data-foc-val="0" data-foc-label="SMO观测关">SMO观测 关</button>
+                  <button class="btn" data-foc-quick-cmd="5C" data-foc-val="1" data-foc-label="SMO零偏校准">SMO零偏校准 (0x5C)</button>
+                  <button class="btn" data-foc-quick-cmd="6C" data-foc-val="1" data-foc-label="无感自动切换开">自动切换 开</button>
+                  <button class="btn" data-foc-quick-cmd="6C" data-foc-val="0" data-foc-label="无感自动切换关">自动切换 关</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 5: Calibration, Cogging, Diagnostics & OTA -->
+            <div class="panel-card">
+              <div class="panel-card-hdr">
+                <span class="panel-card-title">5. 校准 · 齿槽补偿 · 驱动诊断 · USB OTA</span>
+              </div>
+              <div style="padding:10px 12px;display:flex;flex-direction:column;gap:9px">
+                <div class="foc-quick-chips">
+                  <span class="tb-label" style="width:100%">零点校准 & Flash:</span>
+                  <button class="btn" data-foc-quick-cmd="05" data-foc-val="0" data-foc-label="电流零点校准">电流零点校准 (0x05)</button>
+                  <button class="btn btn-primary" data-foc-quick-cmd="54" data-foc-val="1" data-foc-label="一键全自动标定" data-foc-confirm="一键全自动标定会驱动电机旋转 1~2 圈，请确保电机空载安全！继续？">一键全自动标定 (0x54)</button>
+                  <button class="btn" data-foc-quick-cmd="50" data-foc-val="1" data-foc-label="校准存Flash">存 Flash (0x50)</button>
+                  <button class="btn btn-danger-outline" data-foc-quick-cmd="51" data-foc-val="1" data-foc-label="擦Flash校准" data-foc-confirm="确定擦除 Flash 中的校准参数？">擦 Flash (0x51)</button>
+                  <button class="btn" data-foc-quick-cmd="5F" data-foc-val="1" data-foc-label="编码器方向+1">方向 +1</button>
+                  <button class="btn" data-foc-quick-cmd="5F" data-foc-val="-1" data-foc-label="编码器方向-1">方向 -1</button>
+                </div>
+                <div class="foc-quick-chips" style="padding-top:6px;border-top:1px solid var(--border)">
+                  <span class="tb-label" style="width:100%">齿槽转矩补偿 (512-bin Flash):</span>
+                  <button class="btn" data-foc-quick-cmd="38" data-foc-val="1" data-foc-label="一键测齿槽" data-foc-confirm="将开始匀速扫描标定齿槽表，请确保电机空载！继续？">一键测齿槽 (0x38)</button>
+                  <button class="btn" data-foc-quick-cmd="37" data-foc-val="1" data-foc-label="齿槽前馈开">齿槽前馈 开 (0x37)</button>
+                  <button class="btn" data-foc-quick-cmd="37" data-foc-val="0" data-foc-label="齿槽前馈关">齿槽前馈 关</button>
+                  <button class="btn btn-danger-outline" data-foc-quick-cmd="39" data-foc-val="1" data-foc-label="擦除齿槽表" data-foc-confirm="确定擦除 Flash 齿槽表？">擦齿槽表 (0x39)</button>
+                </div>
+                <div class="foc-quick-chips" style="padding-top:6px;border-top:1px solid var(--border)">
+                  <span class="tb-label" style="width:100%">参数辨识 · STSPIN32G4 诊断 · 上行链路 · OTA:</span>
+                  <button class="btn" data-foc-quick-cmd="5D" data-foc-val="1" data-foc-label="Rs/Ls在线辨识" data-foc-confirm="将注入测试电流辨识 Rs/Ls，继续？">Rs/Ls 辨识 (0x5D)</button>
+                  <button class="btn" data-foc-quick-cmd="60" data-foc-val="0" data-foc-label="查STSPIN故障">查驱动故障 (0x60)</button>
+                  <button class="btn" data-foc-quick-cmd="6D" data-foc-val="1" data-foc-label="上行链路=USB">链路: USB</button>
+                  <button class="btn" data-foc-quick-cmd="6D" data-foc-val="0" data-foc-label="上行链路=UART">链路: UART</button>
+                  <button class="btn" data-foc-quick-cmd="6D" data-foc-val="2" data-foc-label="上行链路=BOTH">链路: BOTH</button>
+                  <button class="btn btn-danger-outline" id="btnFocTriggerOta">进 USB OTA (Bootloader)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 6: Custom 7-Byte Command Builder & TX Log -->
+            <div class="panel-card">
+              <div class="panel-card-hdr">
+                <span class="panel-card-title">6. 任意 7 字节指令构造器 (FF FE cmd f32_le) & 发送日志</span>
+              </div>
+              <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;gap:6px;align-items:center">
+                  <select id="focCustomCmdSel" class="mono" style="flex:1"></select>
+                  <input type="number" id="focCustomCmdVal" class="mono" value="0" step="any" style="width:88px" />
+                  <button class="btn btn-primary" id="btnFocCustomSend">发送帧</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span class="tb-label">实时帧预览:</span>
+                  <code class="mono" id="focCustomHexPreview" style="color:var(--accent);font-size:12px">FF FE 01 00 00 00 00</code>
+                </div>
+                <div class="foc-tx-log" id="focTxLog">
+                  <div class="foc-tx-row"><span>--:--:--</span><span>等待发送指令...（连接 USB CDC 或 2Mbps UART 后可实时控制）</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- ================= DEDICATED CONNECTION & PROTOCOL PAGE ================= -->
         <section class="page-view conn-page" id="page-conn">
           <div class="conn-col">
@@ -238,15 +526,15 @@
                   </div>
 
                   <div class="field-col">
-                    <span class="tb-label">波特率 (支持标准及任意非标高波特率，如 DSP/STM32 常用 468750 / 2000000)</span>
-                    <input type="text" id="inpBaud" class="mono" value="460800" />
+                    <span class="tb-label">波特率 (koitoyuu 4310: USB CDC 自动 12Mbps / UART 默认 2000000)</span>
+                    <input type="text" id="inpBaud" class="mono" value="2000000" />
                     <div class="baud-chips" id="baudChips">
                       <button class="chip-btn mono" data-baud="115200">115200</button>
-                      <button class="chip-btn mono active" data-baud="460800">460800</button>
+                      <button class="chip-btn mono" data-baud="460800">460800</button>
                       <button class="chip-btn mono" data-baud="468750">468750</button>
                       <button class="chip-btn mono" data-baud="921600">921600</button>
                       <button class="chip-btn mono" data-baud="1000000">1000000</button>
-                      <button class="chip-btn mono" data-baud="2000000">2000000</button>
+                      <button class="chip-btn mono active" data-baud="2000000">2000000</button>
                     </div>
                   </div>
 
@@ -356,7 +644,7 @@
                 <div class="form-grid-2" style="padding-top:4px;border-top:1px solid var(--border)">
                   <div class="field-col" title="实时通信与本软件导出的 CSV 均自带微秒级 time_s 真实时基；此项仅在导入外部无时间列的纯数值旧 CSV 时作为推算兜底">
                     <span class="tb-label">无时间列旧 CSV 兜底采样率 (Hz)</span>
-                    <input type="number" id="inpNominalHz" class="mono" value="1000" min="1" step="100" />
+                    <input type="number" id="inpNominalHz" class="mono" value="5000" min="1" step="100" />
                   </div>
                   <div class="field-col" title="默认关闭以保留真实硬件毛刺；勾选后自动丢弃绝对值超过阈值的串口错位异常帧">
                     <span class="tb-label">串口错位坏点拦截</span>
@@ -562,7 +850,7 @@
                   <option value="db">对数 dB</option>
                 </select>
                 <span class="tb-label">极对数 Pn:</span>
-                <input type="number" id="anlInpPoles" class="mono" value="7" min="1" max="64" style="width:58px" />
+                <input type="number" id="anlInpPoles" class="mono" value="14" min="1" max="64" style="width:58px" />
                 <span class="tb-label" style="margin-left:auto">自动标注 1fe / 2fe / 5fe / 6fe / 7fe 电谐波特征阶次</span>
               </div>
               <div class="anl-kpi-grid" id="anlFftKpis"></div>
@@ -678,7 +966,7 @@
                 <div class="tb-sep"></div>
                 <button class="btn" id="btnSavePreset">保存为预设</button>
                 <button class="btn" id="btnLoadPreset">加载预设</button>
-                <button class="btn" id="btnResetDefault">恢复默认27通道</button>
+                <button class="btn" id="btnResetDefault">恢复 4310 默认12通道</button>
               </div>
             </div>
           </div>
@@ -1049,6 +1337,7 @@
   <script src="oscilloscope.js"></script>
   <script src="widgets.js"></script>
   <script src="analysis.js"></script>
+  <script src="foc4310.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

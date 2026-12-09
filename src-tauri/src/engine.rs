@@ -1027,17 +1027,17 @@ impl TelemetryEngine {
         Ok(label)
     }
 
-    pub fn send_serial_command(&self, cmd: &str) -> Result<(), String> {
+    pub fn send_raw_bytes(&self, bytes: &[u8], log_label: Option<&str>) -> Result<(), String> {
         let mut g = self.active_tx.lock().map_err(|e| e.to_string())?;
         match *g {
             Some(ActiveTx::Serial(ref mut port)) => {
-                port.write_all(cmd.as_bytes())
+                port.write_all(bytes)
                     .and_then(|_| port.flush())
                     .map_err(|e| format!("串口发送失败: {}", e))?;
             }
             Some(ActiveTx::Tcp(ref mut stream)) => {
                 stream
-                    .write_all(cmd.as_bytes())
+                    .write_all(bytes)
                     .and_then(|_| stream.flush())
                     .map_err(|e| format!("TCP 发送失败: {}", e))?;
             }
@@ -1047,14 +1047,60 @@ impl TelemetryEngine {
                     .ok()
                     .and_then(|p| *p)
                     .ok_or("尚未收到任何 UDP 远端数据包，暂未知晓下位机目标地址")?;
-                sock.send_to(cmd.as_bytes(), peer)
+                sock.send_to(bytes, peer)
                     .map_err(|e| format!("UDP 发送失败: {}", e))?;
             }
             None => return Err("当前未建立通信连接".to_string()),
         }
         drop(g);
-        self.append_console_lines(&[format!("[TX -> MCU] {}", cmd.trim_end())]);
+        if let Some(lbl) = log_label {
+            self.append_console_lines(&[lbl.to_string()]);
+        }
         Ok(())
+    }
+
+    pub fn send_serial_command(&self, cmd: &str) -> Result<(), String> {
+        let lbl = format!("[TX -> MCU] {}", cmd.trim_end());
+        self.send_raw_bytes(cmd.as_bytes(), Some(&lbl))
+    }
+
+    /// koitoyuu 4310 FOC 7-byte binary frame: [0xFF, 0xFE, cmd_id, float32_le(4 bytes)]
+    pub fn send_foc_cmd(&self, cmd_id: u8, value: f32) -> Result<[u8; 7], String> {
+        let vb = value.to_le_bytes();
+        let frame: [u8; 7] = [0xFF, 0xFE, cmd_id, vb[0], vb[1], vb[2], vb[3]];
+        let hex_str = frame
+            .iter()
+            .map(|b| format!("{:02X}", b))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let lbl = format!("[FOC TX] cmd=0x{:02X} val={:.4} | {}", cmd_id, value, hex_str);
+        self.send_raw_bytes(&frame, Some(&lbl))?;
+        Ok(frame)
+    }
+
+    /// Send arbitrary hex bytes (e.g. "4F 54 41 01" for USB OTA trigger)
+    pub fn send_hex_string(&self, hex_str: &str) -> Result<Vec<u8>, String> {
+        let cleaned: String = hex_str
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != ',' && *c != ':' && *c != '-')
+            .collect();
+        if cleaned.is_empty() || cleaned.len() % 2 != 0 {
+            return Err("HEX 字符串长度必须为偶数且非空".to_string());
+        }
+        let mut bytes = Vec::with_capacity(cleaned.len() / 2);
+        for i in (0..cleaned.len()).step_by(2) {
+            let b = u8::from_str_radix(&cleaned[i..i + 2], 16)
+                .map_err(|_| format!("非法 HEX 字节: {}", &cleaned[i..i + 2]))?;
+            bytes.push(b);
+        }
+        let fmt_hex = bytes
+            .iter()
+            .map(|b| format!("{:02X}", b))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let lbl = format!("[HEX TX] {}", fmt_hex);
+        self.send_raw_bytes(&bytes, Some(&lbl))?;
+        Ok(bytes)
     }
 
     pub fn append_console_lines(&self, lines: &[String]) {

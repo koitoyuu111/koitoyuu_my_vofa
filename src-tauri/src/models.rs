@@ -417,13 +417,13 @@ fn default_drawer_source() -> String {
     "latest".to_string()
 }
 fn default_mode() -> String {
-    "normal".to_string()
+    "grp_3".to_string()
 }
 fn default_baud() -> u32 {
-    460800
+    2_000_000
 }
 fn default_sample_hz() -> f64 {
-    1000.0
+    5000.0
 }
 fn default_replay_speed() -> f64 {
     1.0
@@ -552,8 +552,8 @@ impl StudioProfile {
         enum_rows.sort_by_key(|x| x.0);
         let enum_vec: Vec<serde_json::Value> = enum_rows.into_iter().map(|(_, v)| v).collect();
 
-        let isr_ch = format!("CH{}", sd.isr_channel.unwrap_or(20));
-        let isr_max = sd.isr_full_scale.max(100.0);
+        let isr_ch = format!("CH{}", sd.isr_channel.unwrap_or(8));
+        let isr_max = sd.isr_full_scale.max(1.0);
         let flt_ch_num = sd.fault_channel.unwrap_or(7);
         let flt_ch = format!("CH{}", flt_ch_num);
 
@@ -833,14 +833,9 @@ impl StudioProfile {
 
 pub fn default_foc_state_enum() -> BTreeMap<String, EnumEntry> {
     let items = [
-        ("0", "IDLE 待机", "#71717A"),
-        ("1", "CALIB 零偏校准", "#0EA5E9"),
-        ("2", "ALIGN 预定位", "#F59E0B"),
-        ("3", "OPEN_LOOP 开环强拖", "#FB923C"),
-        ("4", "CLOSED_LOOP 闭环FOC", "#10B981"),
-        ("5", "BRAKING 主动刹车", "#A855F7"),
-        ("6", "FAULT 故障保护", "#EF4444"),
-        ("7", "MOTOR_ID 参数辨识", "#3B82F6"),
+        ("0", "STOP 停止/失能", "#71717A"),
+        ("1", "CALIB 校准中", "#0EA5E9"),
+        ("2", "START 运行中", "#10B981"),
     ];
     let mut m = BTreeMap::new();
     for (k, lbl, col) in items {
@@ -880,46 +875,32 @@ pub fn create_default_profile() -> StudioProfile {
     let plots = vec![
         PlotPanelConfig {
             id: "plot_1".to_string(),
-            title: "转速环与电流环".to_string(),
-            y_label: "RPM / A".to_string(),
+            title: "速度环响应 (RPM)".to_string(),
+            y_label: "RPM".to_string(),
             height_weight: 1.15,
         },
         PlotPanelConfig {
             id: "plot_2".to_string(),
-            title: "电压矢量 · 母线 · 调制比".to_string(),
-            y_label: "V / Ratio".to_string(),
+            title: "q轴电流与电压矢量 (A / V)".to_string(),
+            y_label: "A / V".to_string(),
             height_weight: 0.85,
         },
     ];
 
+    // 默认对应 koitoyuu 24V 4310 固件 VOFA 组 3（速度环整定 12 通道，5kHz JustFloat）
     let specs: &[(&str, &str, &str, bool, &str, bool, &str)] = &[
-        ("目标转速", "speed_ref", "RPM", true, "plot_1", true, "float"),
-        ("反馈转速", "speed_est", "RPM", true, "plot_1", true, "float"),
-        ("Iq给定", "Iq_ref", "A", true, "plot_1", false, "float"),
-        ("Iq反馈", "Iq_fbk", "A", true, "plot_1", true, "float"),
-        ("速度环PI输出", "speed_pi_iq", "A", false, "none", false, "float"),
-        ("三相电流峰值", "Iabc_max", "A", false, "plot_1", true, "float"),
-        ("FOC状态机", "foc_state", "", false, "none", true, "enum"),
-        ("故障位标志", "fault_code", "hex", false, "none", true, "bitmask"),
-        ("Vd输出电压", "Vd", "V", true, "plot_2", false, "float"),
-        ("Vq输出电压", "Vq", "V", true, "plot_2", false, "float"),
-        ("A相占空比", "duty_a", "", false, "none", false, "float"),
-        ("B相占空比", "duty_b", "", false, "none", false, "float"),
-        ("C相占空比", "duty_c", "", false, "none", false, "float"),
-        ("控制目标转速", "ctrl_rpm", "RPM", false, "none", false, "float"),
-        ("观测器电角速度", "flux_omega", "rad/s", false, "none", false, "float"),
-        ("串口丢包计数", "tx_drop", "cnt", false, "none", false, "float"),
-        ("电流采样耗时", "prof_cur", "cyc", false, "none", false, "float"),
-        ("观测器耗时", "prof_obs", "cyc", false, "none", false, "float"),
-        ("PLL相位误差", "pll_err", "rad", false, "plot_2", true, "float"),
-        ("SVPWM输出耗时", "prof_out", "cyc", false, "none", false, "float"),
-        ("20kHz中断峰值", "isr_max_cyc", "cyc", false, "none", true, "float"),
-        ("中断超限次数", "isr_overrun", "cnt", false, "none", false, "float"),
-        ("FOC总耗时", "prof_run", "cyc", false, "none", false, "float"),
-        ("A相电流Ia", "Ia", "A", false, "none", false, "float"),
-        ("发送频率", "vofa_hz", "Hz", false, "none", false, "float"),
-        ("母线电压原始", "Vbus_raw", "V", false, "none", false, "float"),
-        ("母线电压滤波", "Vbus", "V", true, "plot_2", true, "float"),
+        ("目标转速", "spd_tgt", "RPM", true, "plot_1", true, "float"),
+        ("实测转速", "rpm_dir", "RPM", true, "plot_1", true, "float"),
+        ("实际给定转速", "spd_ref", "RPM", true, "plot_1", false, "float"),
+        ("Iq目标", "Iq_tgt", "A", true, "plot_2", true, "float"),
+        ("Iq实测", "Iq", "A", true, "plot_2", true, "float"),
+        ("速度环积分", "spd_integ", "A", false, "none", false, "float"),
+        ("速度环Kp", "spd_kp", "A/rpm", false, "none", false, "float"),
+        ("速度环Ki", "spd_ki", "A/rpm·s", false, "none", false, "float"),
+        ("电压矢量|U|", "cur_umag", "V", true, "plot_2", true, "float"),
+        ("Iq限幅", "spd_iq_max", "A", false, "none", false, "float"),
+        ("速度外环使能", "spd_en", "", false, "none", false, "float"),
+        ("转速低通fc", "lpf_fc", "Hz", false, "none", false, "float"),
     ];
 
     let mut channels = Vec::with_capacity(specs.len());
@@ -935,10 +916,12 @@ pub fn create_default_profile() -> StudioProfile {
             visible: vis,
             plot_id: pid.to_string(),
             show_card: card,
-            decimals: if unit == "RPM" || unit == "cyc" || unit == "cnt" || unit == "Hz" {
-                0
+            decimals: if unit == "RPM" || unit == "Hz" {
+                1
+            } else if unit == "A" || unit == "V" {
+                3
             } else {
-                2
+                3
             },
             decoder_type: dec.to_string(),
             enum_map: if dec == "enum" {
@@ -957,27 +940,27 @@ pub fn create_default_profile() -> StudioProfile {
     let math_channels = vec![
         MathChannelConfig {
             id: "M0".to_string(),
-            name: "电压调制比".to_string(),
+            name: "电压调制比(24V)".to_string(),
             alias: "mod_idx".to_string(),
-            expression: "sqrt(Vd^2 + Vq^2) / maximum(Vbus / 1.73205, 1.0)".to_string(),
+            expression: "cur_umag / 13.8564".to_string(),
             unit: "ratio".to_string(),
             color: "#EC4899".to_string(),
             width: 1.6,
-            visible: true,
+            visible: false,
             plot_id: "plot_2".to_string(),
             show_card: true,
             decimals: 3,
         },
         MathChannelConfig {
             id: "M1".to_string(),
-            name: "估算电功率".to_string(),
-            alias: "p_elec".to_string(),
-            expression: "1.5 * (Vd * 0.0 + Vq * Iq_fbk)".to_string(),
-            unit: "W".to_string(),
+            name: "转速跟踪误差".to_string(),
+            alias: "spd_err".to_string(),
+            expression: "spd_tgt - rpm_dir".to_string(),
+            unit: "RPM".to_string(),
             color: "#14B8A6".to_string(),
-            width: 1.5,
+            width: 1.4,
             visible: false,
-            plot_id: "plot_2".to_string(),
+            plot_id: "plot_1".to_string(),
             show_card: true,
             decimals: 1,
         },
@@ -985,16 +968,25 @@ pub fn create_default_profile() -> StudioProfile {
 
     let mut status_decode = StatusDecodeConfig::default();
     status_decode.initialized = true;
+    status_decode.state_enabled = false;
+    status_decode.state_channel = None;
+    status_decode.fault_enabled = false;
+    status_decode.fault_channel = None;
+    status_decode.isr_enabled = true;
+    status_decode.isr_channel = Some(8);
+    status_decode.isr_label = "电压矢量|U| (上限13.86V)".to_string();
+    status_decode.isr_full_scale = 13.86;
+    status_decode.isr_unit = "V".to_string();
 
     let mut prof = StudioProfile {
-        profile_name: "FOC_27CH_标准预设".to_string(),
+        profile_name: "koitoyuu_4310_组3速度环".to_string(),
         theme: "dark".to_string(),
         right_drawer_open: true,
         right_drawer_width: 356,
         drawer_data_source: "latest".to_string(),
-        operating_mode: "normal".to_string(),
-        baudrate: 460800,
-        nominal_sample_hz: 1000.0,
+        operating_mode: "grp_3".to_string(),
+        baudrate: 2_000_000,
+        nominal_sample_hz: 5000.0,
         replay_speed: 1.0,
         replay_start_mode: "zero".to_string(),
         follow_enabled: true,

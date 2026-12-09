@@ -99,6 +99,13 @@
     getCursorRange: () => [scopeGroup.cursorT1, scopeGroup.cursorT2],
   });
 
+  const foc4310Ctrl = window.Foc4310.createController({
+    invoke,
+    showToast,
+    getProfile: () => state.profile,
+    onProfileChanged: (rebuildPanes) => persistProfile(rebuildPanes),
+  });
+
   let panTimer = null;
   function throttledPanFetch() {
     if (panTimer) return;
@@ -198,7 +205,11 @@
     const dr = document.getElementById("rightDrawer");
     const sp = document.getElementById("drawerWidthSplitter");
     const btn = document.getElementById("btnToggleDrawer");
-    const visible = !!open && (state.activePage === "scope" || state.activePage === "config");
+    const visible =
+      !!open &&
+      (state.activePage === "scope" ||
+        state.activePage === "control" ||
+        state.activePage === "config");
     if (dr) dr.classList.toggle("collapsed", !visible);
     if (sp) sp.classList.toggle("collapsed", !visible);
     if (btn) btn.classList.toggle("is-active", !!open);
@@ -531,10 +542,17 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
     document.getElementById("chkConnSpikeFilter").checked = !!prof.spike_filter_enabled;
     document.getElementById("inpConnSpikeThresh").value = String(prof.spike_threshold);
 
-    // Topbar Mode & Presets
-    document.getElementById("selMode").value = prof.operating_mode;
-    document.getElementById("motorIdQuickBar").style.display =
-      prof.operating_mode === "motor_id" ? "flex" : "none";
+    // Topbar VOFA Group & Presets
+    const selModeEl = document.getElementById("selMode");
+    if (selModeEl) {
+      const targetVal = /^grp_\d$/.test(prof.operating_mode || "") ? prof.operating_mode : "grp_3";
+      selModeEl.value = targetVal;
+    }
+    foc4310Ctrl.syncGroupSelector(prof.operating_mode);
+    const idBar = document.getElementById("motorIdQuickBar");
+    if (idBar) {
+      idBar.style.display = prof.operating_mode === "motor_id" ? "flex" : "none";
+    }
 
     document.getElementById("lblProfileName").textContent = prof.profile_name;
     document.getElementById("chkSpikeFilter").checked = !!prof.spike_filter_enabled;
@@ -1362,8 +1380,14 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
     });
 
     document.getElementById("selMode").addEventListener("change", (e) => {
-      state.profile.operating_mode = e.target.value;
-      persistProfile(false);
+      const val = e.target.value;
+      const m = /^grp_(\d)$/.exec(val);
+      if (m) {
+        foc4310Ctrl.switchVofaGroup(parseInt(m[1], 10), true);
+      } else {
+        state.profile.operating_mode = val;
+        persistProfile(false);
+      }
     });
 
     document.getElementById("btnPause").addEventListener("click", async () => {
@@ -1851,6 +1875,8 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
       if (state.profile) widgetCtrl.refreshLayoutLock();
       if (state.activePage === "lab") analysisCtrl.redrawCanvases();
     });
+
+    foc4310Ctrl.initDom();
 
     // Listen for live AI / MCP mutations from Rust HTTP server!
     await listen("mcp-updated", async (ev) => {
