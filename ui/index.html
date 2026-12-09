@@ -36,6 +36,7 @@
     <symbol id="ic-origin" viewBox="0 0 24 24"><line x1="5" y1="4" x2="5" y2="20"/><polygon points="10 6 20 12 10 18 10 6"/></symbol>
     <symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></symbol>
     <symbol id="ic-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></symbol>
+    <symbol id="ic-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
   </svg>
 
   <div class="app-shell" id="appRoot">
@@ -172,17 +173,21 @@
     <div class="workspace-body">
       <!-- Left Narrow Activity Rail -->
       <nav class="nav-rail">
-        <button class="rail-btn active" data-page="scope" title="实时示波主画布">
+        <button class="rail-btn active" data-page="workbench" title="Synex 风格自由工作台（右键自定义图表与控件，支持自适应通道/波形）">
+          <svg class="svg-ic"><use href="#ic-grid"/></svg>
+          <span>工作台</span>
+        </button>
+        <button class="rail-btn" data-page="scope" title="经典分屏示波画布">
           <svg class="svg-ic"><use href="#ic-wave"/></svg>
           <span>示波</span>
         </button>
-        <button class="rail-btn" data-page="control" title="koitoyuu 24V 4310 FOC 控制与调参台 (7字节二进制协议)">
+        <button class="rail-btn" data-page="control" title="koitoyuu 24V 4310 FOC 全功能调参面板">
           <svg class="svg-ic"><use href="#ic-cpu"/></svg>
           <span>控制</span>
         </button>
-        <button class="rail-btn" data-page="conn" title="端口 · 波特率 · VOFA+ 多协议连接配置">
+        <button class="rail-btn" data-page="conn" title="串口端口 · 波特率 · JustFloat/FireWater 协议配置">
           <svg class="svg-ic"><use href="#ic-plug"/></svg>
-          <span>连接</span>
+          <span>串口</span>
           <span class="rail-dot" id="railConnDot"></span>
         </button>
         <button class="rail-btn" data-page="lab" title="多维叠图 · 阶跃整定 · 频谱谐波 · 离线滤波 · 轨迹静态分析台">
@@ -206,8 +211,26 @@
 
       <!-- 6 Dedicated Spacious Pages -->
       <main class="pages-host">
+        <!-- ================= PAGE 0: SYNEX-STYLE PERSONAL WORKBENCH ================= -->
+        <section class="page-view wb-page active" id="page-workbench">
+          <div class="wb-toolbar">
+            <div class="wb-tabs-wrap">
+              <div id="wbPageTabs" style="display:flex;gap:4px"></div>
+              <button class="btn" id="btnWbAddPage" style="height:24px;padding:0 8px;font-size:11.5px" title="新建工作台页面">+ 新建页</button>
+              <button class="btn" id="btnWbDelPage" style="height:24px;padding:0 7px;font-size:11.5px" title="删除当前工作台页面">删页</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="tb-label">右键空白处添加控件 · 右键波形图开关「自适应通道 / 自适应波形」</span>
+              <button class="btn" id="btnWbQuickAddPlot" style="height:24px;padding:0 8px;font-size:11.5px">+ 波形图</button>
+              <button class="btn" id="btnWbQuickAddSlider" style="height:24px;padding:0 8px;font-size:11.5px">+ 滑条</button>
+              <button class="btn" id="btnWbQuickAddBtn" style="height:24px;padding:0 8px;font-size:11.5px">+ 按钮</button>
+            </div>
+          </div>
+          <div class="wb-grid-canvas" id="wbGridCanvas"></div>
+        </section>
+
         <!-- ================= PAGE 1: OSCILLOSCOPE ================= -->
-        <section class="page-view active" id="page-scope">
+        <section class="page-view" id="page-scope">
           <div class="scope-main">
             <div class="scope-subbar">
               <button class="btn" id="btnMarkT1" style="height:22px;padding:0 7px;font-size:11px">[ 打起点 T1</button>
@@ -503,11 +526,9 @@
           <div class="conn-col">
             <div class="panel-card">
               <div class="panel-card-hdr">
-                <span class="panel-card-title">物理接口与链路参数</span>
+                <span class="panel-card-title">串口通信参数 (UART / USB CDC 虚拟串口)</span>
                 <div class="seg-tabs" id="connIfaceTabs">
                   <button class="seg-tab active" data-iface="serial">串口通信 (Serial)</button>
-                  <button class="seg-tab" data-iface="udp">UDP 本地监听</button>
-                  <button class="seg-tab" data-iface="tcp">TCP 客户端</button>
                 </div>
               </div>
 
@@ -1338,6 +1359,7 @@
   <script src="widgets.js"></script>
   <script src="analysis.js"></script>
   <script src="foc4310.js"></script>
+  <script src="workbench.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

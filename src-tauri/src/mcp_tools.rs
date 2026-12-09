@@ -394,7 +394,7 @@ pub fn mcp_tools_schema() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "page": { "type": "string", "enum": ["scope", "control", "conn", "lab", "config", "terminal", "about"] },
+                    "page": { "type": "string", "enum": ["workbench", "scope", "control", "conn", "lab", "config", "terminal", "about"] },
                     "bring_to_front": { "type": "boolean" },
                     "scope_view": {
                         "type": "object",

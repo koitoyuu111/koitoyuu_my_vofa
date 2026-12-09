@@ -124,6 +124,8 @@ pub struct ViewportPayload {
     pub math_errors: BTreeMap<String, String>,
     pub bookmark_count: usize,
     pub console_count: usize,
+    #[serde(default)]
+    pub live_channel_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1968,6 +1970,25 @@ impl TelemetryEngine {
         follow_tail_sec: Option<f64>,
         follow_anchor_ratio: Option<f64>,
     ) -> ViewportPayload {
+        self.query_viewport_ext(
+            t_min_req,
+            t_max_req,
+            pixel_width,
+            follow_tail_sec,
+            follow_anchor_ratio,
+            false,
+        )
+    }
+
+    pub fn query_viewport_ext(
+        &self,
+        t_min_req: Option<f64>,
+        t_max_req: Option<f64>,
+        pixel_width: usize,
+        follow_tail_sec: Option<f64>,
+        follow_anchor_ratio: Option<f64>,
+        include_all: bool,
+    ) -> ViewportPayload {
         self.ensure_math_cache();
         let prof = self.profile.read().unwrap();
         let st = self.store.read().unwrap();
@@ -2025,6 +2046,7 @@ impl TelemetryEngine {
                 math_errors: st.cached_math_errors.clone(),
                 bookmark_count: st.bookmarks.len(),
                 console_count: st.console_lines.len(),
+                live_channel_count: st.columns.len(),
             };
         }
 
@@ -2059,35 +2081,44 @@ impl TelemetryEngine {
         let buckets = ((pixel_width * 2) / 3).clamp(240, 900);
 
         let mut traces = Vec::new();
-        for ch in &prof.channels {
-            if ch.visible && ch.plot_id != "none" && ch.index < st.columns.len() {
+        if include_all {
+            for col_idx in 0..st.columns.len() {
                 let (dt, dy) =
-                    decimate_minmax(&st.timestamps[i0..i1], &st.columns[ch.index][i0..i1], buckets);
-                let label = if ch.unit.is_empty() {
-                    ch.name.clone()
-                } else {
-                    format!("{} ({})", ch.name, ch.unit)
-                };
-                let g = if ch.display_gain.is_finite() {
-                    ch.display_gain
-                } else {
-                    1.0
-                };
+                    decimate_minmax(&st.timestamps[i0..i1], &st.columns[col_idx][i0..i1], buckets);
+                let (label, color, width, gain, plot_id) =
+                    if let Some(ch) = prof.channels.iter().find(|c| c.index == col_idx) {
+                        let lbl = if ch.unit.is_empty() {
+                            ch.name.clone()
+                        } else {
+                            format!("{} ({})", ch.name, ch.unit)
+                        };
+                        let g = if ch.display_gain.is_finite() {
+                            ch.display_gain
+                        } else {
+                            1.0
+                        };
+                        (lbl, ch.color.clone(), ch.width, g, ch.plot_id.clone())
+                    } else {
+                        (
+                            format!("CH{}", col_idx),
+                            TRACE_PALETTE[col_idx % TRACE_PALETTE.len()].to_string(),
+                            1.5,
+                            1.0,
+                            "plot_1".to_string(),
+                        )
+                    };
                 traces.push(DecimatedTrace {
-                    key: format!("CH{}", ch.index),
-                    plot_id: ch.plot_id.clone(),
+                    key: format!("CH{}", col_idx),
+                    plot_id,
                     label,
-                    color: ch.color.clone(),
-                    width: ch.width,
-                    gain: g,
+                    color,
+                    width,
+                    gain,
                     t: dt,
                     y: dy,
                 });
             }
-        }
-
-        for mc in &prof.math_channels {
-            if mc.visible && mc.plot_id != "none" {
+            for mc in &prof.math_channels {
                 if let Some(col) = st.cached_math.get(&mc.id) {
                     if col.len() == n {
                         let (dt, dy) =
@@ -2107,6 +2138,62 @@ impl TelemetryEngine {
                             t: dt,
                             y: dy,
                         });
+                    }
+                }
+            }
+        } else {
+            for ch in &prof.channels {
+                if ch.visible && ch.plot_id != "none" && ch.index < st.columns.len() {
+                    let (dt, dy) = decimate_minmax(
+                        &st.timestamps[i0..i1],
+                        &st.columns[ch.index][i0..i1],
+                        buckets,
+                    );
+                    let label = if ch.unit.is_empty() {
+                        ch.name.clone()
+                    } else {
+                        format!("{} ({})", ch.name, ch.unit)
+                    };
+                    let g = if ch.display_gain.is_finite() {
+                        ch.display_gain
+                    } else {
+                        1.0
+                    };
+                    traces.push(DecimatedTrace {
+                        key: format!("CH{}", ch.index),
+                        plot_id: ch.plot_id.clone(),
+                        label,
+                        color: ch.color.clone(),
+                        width: ch.width,
+                        gain: g,
+                        t: dt,
+                        y: dy,
+                    });
+                }
+            }
+
+            for mc in &prof.math_channels {
+                if mc.visible && mc.plot_id != "none" {
+                    if let Some(col) = st.cached_math.get(&mc.id) {
+                        if col.len() == n {
+                            let (dt, dy) =
+                                decimate_minmax(&st.timestamps[i0..i1], &col[i0..i1], buckets);
+                            let label = if mc.unit.is_empty() {
+                                format!("∑ {}", mc.name)
+                            } else {
+                                format!("∑ {} ({})", mc.name, mc.unit)
+                            };
+                            traces.push(DecimatedTrace {
+                                key: mc.id.clone(),
+                                plot_id: mc.plot_id.clone(),
+                                label,
+                                color: mc.color.clone(),
+                                width: mc.width,
+                                gain: 1.0,
+                                t: dt,
+                                y: dy,
+                            });
+                        }
                     }
                 }
             }
@@ -2177,6 +2264,7 @@ impl TelemetryEngine {
             math_errors: st.cached_math_errors.clone(),
             bookmark_count: st.bookmarks.len(),
             console_count: st.console_lines.len(),
+            live_channel_count: st.columns.len(),
         }
     }
 

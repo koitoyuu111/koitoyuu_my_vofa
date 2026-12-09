@@ -47,13 +47,15 @@ fn get_viewport(
     pixel_width: usize,
     follow_tail_sec: Option<f64>,
     follow_anchor_ratio: Option<f64>,
+    include_all: Option<bool>,
 ) -> ViewportPayload {
-    state.engine.query_viewport(
+    state.engine.query_viewport_ext(
         t_min,
         t_max,
         pixel_width,
         follow_tail_sec,
         follow_anchor_ratio,
+        include_all.unwrap_or(false),
     )
 }
 

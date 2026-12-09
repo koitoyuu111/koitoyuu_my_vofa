@@ -405,6 +405,8 @@ pub struct StudioProfile {
     pub widgets_initialized: bool,
     #[serde(default)]
     pub drawer_widgets: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub workbench_pages: Vec<serde_json::Value>,
 }
 
 fn default_theme() -> String {
@@ -1004,6 +1006,7 @@ pub fn create_default_profile() -> StudioProfile {
         xy_config: XYPlotConfig::default(),
         widgets_initialized: false,
         drawer_widgets: Vec::new(),
+        workbench_pages: Vec::new(),
     };
     prof.ensure_default_widgets();
     prof

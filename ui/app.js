@@ -6,7 +6,7 @@
 
   const state = {
     profile: null,
-    activePage: "scope",
+    activePage: "workbench",
     lastDataSeq: 0,
     isStreaming: false,
     paused: false,
@@ -104,6 +104,14 @@
     showToast,
     getProfile: () => state.profile,
     onProfileChanged: (rebuildPanes) => persistProfile(rebuildPanes),
+  });
+
+  const workbenchCtrl = window.SynexWorkbench.createWorkbenchController({
+    getProfile: () => state.profile,
+    onPersist: (rebuildPanes) => persistProfile(rebuildPanes),
+    showToast,
+    sendFocCmd: (cmdId, val, lbl) => foc4310Ctrl.sendCmd(cmdId, val, lbl),
+    switchVofaGroup: (grpIdx, sendToMcu) => foc4310Ctrl.switchVofaGroup(grpIdx, sendToMcu),
   });
 
   let panTimer = null;
@@ -579,6 +587,7 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
 
     // Modular Right-Drawer Widgets & Configurator
     widgetCtrl.syncAll();
+    workbenchCtrl.render();
   }
 
   async function persistProfile(rebuildPanes, opts) {
@@ -644,6 +653,7 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
             followTailSec: null,
             followAnchorRatio: null,
           };
+      args.includeAll = state.activePage === "workbench";
       const vp = await invoke("get_viewport", args);
       if (reqToken !== state.viewResetToken) {
         state.pendingViewportFetch = true;
@@ -660,6 +670,9 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
           vp,
           preserveManualZoom && !!state.customViewRange && !state.followEnabled
         );
+      }
+      if (state.activePage === "workbench") {
+        workbenchCtrl.refreshData(vp);
       }
       const btnCur = document.getElementById("btnCursors");
       if (btnCur) {
@@ -888,11 +901,15 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
 
     const tbDock = document.getElementById("bottomTimebaseDock");
     if (tbDock) {
-      tbDock.style.display = pageId === "scope" ? "inline-flex" : "none";
+      tbDock.style.display =
+        pageId === "scope" || pageId === "workbench" ? "inline-flex" : "none";
     }
     applyDrawerOpen(state.profile ? state.profile.right_drawer_open : true);
 
-    if (pageId === "scope") {
+    if (pageId === "workbench") {
+      workbenchCtrl.render();
+      requestViewportUpdate(true);
+    } else if (pageId === "scope") {
       widgetCtrl.refreshLayoutLock();
       setTimeout(() => scopeGroup.scheduleRender(), 10);
     } else if (pageId === "config") {
@@ -978,10 +995,14 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
 
     try {
       const savedPage = sessionStorage.getItem("foc_active_page");
-      if (savedPage && savedPage !== "scope" && document.getElementById(`page-${savedPage}`)) {
+      if (savedPage && document.getElementById(`page-${savedPage}`)) {
         switchPage(savedPage);
+      } else {
+        switchPage("workbench");
       }
-    } catch (_) {}
+    } catch (_) {
+      switchPage("workbench");
+    }
 
     // Navigation rail clicks
     document.querySelectorAll(".rail-btn[data-page]").forEach((btn) => {
@@ -1877,6 +1898,7 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
     });
 
     foc4310Ctrl.initDom();
+    workbenchCtrl.initDom();
 
     // Listen for live AI / MCP mutations from Rust HTTP server!
     await listen("mcp-updated", async (ev) => {

@@ -2300,3 +2300,301 @@ input[type="color"] {
 .foc-tx-row.err {
   color: #EF4444;
 }
+
+
+/* ==================== Synex-Style Free-Grid Personal Workbench ==================== */
+.wb-page {
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+.wb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--bg-topbar);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.wb-tabs-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+}
+.wb-page-tab {
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wb-page-tab.active {
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.wb-grid-canvas {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: calc(100% / 12) calc(100% / 8);
+}
+.wb-grid-canvas.is-editing {
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.14) 1px, transparent 1px);
+  background-size: calc(100% / 12) calc(100% / 8);
+}
+.wb-tile {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  user-select: none;
+}
+.wb-tile:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+.wb-tile-hdr {
+  height: 27px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+  flex-shrink: 0;
+}
+.wb-tile-hdr:active {
+  cursor: grabbing;
+}
+.wb-tile-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-tile-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.wb-badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  background: var(--bg-canvas);
+  white-space: nowrap;
+}
+.wb-badge.on {
+  color: #10B981;
+  border-color: rgba(16, 185, 129, 0.5);
+  background: rgba(16, 185, 129, 0.12);
+}
+.wb-tile-menu-btn {
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: 1;
+}
+.wb-tile-menu-btn:hover {
+  background: var(--bg-btn-hover);
+  color: var(--text-primary);
+}
+.wb-tile-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.wb-tile-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--text-muted) 50%, transparent 62%, var(--text-muted) 62%);
+  opacity: 0.55;
+}
+.wb-tile-resize:hover {
+  opacity: 1;
+}
+.wb-plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 3px 8px;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border);
+  max-height: 44px;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+.wb-leg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+.wb-leg-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.wb-leg-chip strong {
+  color: var(--text-primary);
+  font-size: 11px;
+}
+.wb-plot-wrap,
+.wb-gauge-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.wb-plot-wrap canvas,
+.wb-gauge-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.wb-slider-box {
+  padding: 8px 10px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+.wb-mode-grid {
+  padding: 6px;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  align-content: center;
+}
+.wb-mode-item {
+  height: 28px;
+  font-size: 11.5px;
+  padding: 0 4px;
+  justify-content: center;
+}
+.wb-val-grid {
+  padding: 6px;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  overflow-y: auto;
+  align-content: start;
+}
+.wb-val-item {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wb-val-lbl {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-val-lbl i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.wb-val-num {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.wb-val-num small {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-left: 3px;
+  font-weight: 400;
+}
+.wb-term-box {
+  padding: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow-y: auto;
+}
+.wb-ctx-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 215px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42);
+  flex-direction: column;
+  gap: 2px;
+}
+.wb-ctx-item {
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.wb-ctx-item:hover {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.wb-ctx-item.danger {
+  color: #EF4444;
+}
+.wb-ctx-item.danger:hover {
+  background: rgba(239, 68, 68, 0.14);
+}
+.wb-ctx-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 3px 4px;
+}
