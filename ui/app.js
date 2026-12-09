@@ -112,6 +112,21 @@
     showToast,
     sendFocCmd: (cmdId, val, lbl) => foc4310Ctrl.sendCmd(cmdId, val, lbl),
     switchVofaGroup: (grpIdx, sendToMcu) => foc4310Ctrl.switchVofaGroup(grpIdx, sendToMcu),
+    exportAllCsv: async () => {
+      try {
+        const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const path = await invoke("pick_file_dialog", {
+          mode: "save",
+          filterType: "csv",
+          defaultName: `koitoyuu_4310_all_${ts}.csv`,
+        });
+        if (!path) return;
+        const res = await invoke("export_all_csv_cmd", { path });
+        showToast(`已完整保存全部数据 (${res.samples} 帧 × ${res.channels} 通道): ${res.path}`);
+      } catch (e) {
+        showToast("保存失败: " + String(e));
+      }
+    },
   });
 
   let panTimer = null;

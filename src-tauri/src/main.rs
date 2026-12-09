@@ -142,6 +142,19 @@ fn export_cursor_csv_cmd(
 }
 
 #[tauri::command]
+fn export_all_csv_cmd(state: State<'_, AppState>, path: String) -> Result<Value, String> {
+    let sl = state
+        .engine
+        .extract_slice(-1e12, 1e12, "_full_export", false)?;
+    let saved = sl.export_csv(Path::new(&path))?;
+    Ok(json!({
+        "path": saved.to_string_lossy(),
+        "samples": sl.meta.sample_count,
+        "channels": sl.meta.channel_keys.len(),
+    }))
+}
+
+#[tauri::command]
 fn get_overlay_data(state: State<'_, AppState>, pixel_width: usize) -> Value {
     state.engine.get_overlay_render_data(pixel_width)
 }
@@ -752,6 +765,7 @@ fn main() {
             set_cursors_cmd,
             cut_slice_cmd,
             export_cursor_csv_cmd,
+            export_all_csv_cmd,
             get_overlay_data,
             update_slice_cmd,
             delete_slice_cmd,

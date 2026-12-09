@@ -2598,3 +2598,28 @@ input[type="color"] {
   background: var(--border);
   margin: 3px 4px;
 }
+
+.wb-leg-chip {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 6px;
+  cursor: pointer;
+  transition: opacity 0.12s ease;
+}
+.wb-leg-chip:hover {
+  border-color: var(--accent);
+}
+.wb-leg-chip.is-hidden {
+  opacity: 0.42;
+  text-decoration: line-through;
+}
+@media print {
+  .topbar, .nav-rail, .statusbar, .right-drawer, .drawer-width-splitter, .wb-toolbar {
+    display: none !important;
+  }
+  .wb-grid-canvas {
+    width: 100vw !important;
+    height: 100vh !important;
+  }
+}

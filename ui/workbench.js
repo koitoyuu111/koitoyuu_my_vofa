@@ -57,26 +57,55 @@
     return Number(v.toFixed(dec ?? 2)).toString();
   }
 
-  function computeAutoY(traces) {
-    let rawMin = Infinity;
-    let rawMax = -Infinity;
+  function computeAutoXY(traces, fallbackTMin, fallbackTMax) {
+    let xMin = Infinity;
+    let xMax = -Infinity;
+    let yMin = Infinity;
+    let yMax = -Infinity;
     for (const tr of traces) {
-      if (!tr.y || tr.y.length === 0) continue;
+      if (!tr.t || !tr.y || tr.y.length === 0) continue;
       const g = Number.isFinite(tr.gain) ? tr.gain : 1.0;
       for (let i = 0; i < tr.y.length; i++) {
-        const v = tr.y[i] * g;
-        if (!Number.isFinite(v) || Math.abs(v) > 1e8) continue;
-        if (v < rawMin) rawMin = v;
-        if (v > rawMax) rawMax = v;
+        const tv = tr.t[i];
+        const yv = tr.y[i] * g;
+        if (Number.isFinite(tv)) {
+          if (tv < xMin) xMin = tv;
+          if (tv > xMax) xMax = tv;
+        }
+        if (Number.isFinite(yv) && Math.abs(yv) <= 1e8) {
+          if (yv < yMin) yMin = yv;
+          if (yv > yMax) yMax = yv;
+        }
       }
     }
-    if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) return [-1, 1];
-    if (Math.abs(rawMax - rawMin) < 1e-6) {
-      const pad = Math.max(1.0, Math.abs(rawMax) * 0.15);
-      return [rawMin - pad, rawMax + pad];
+    if (!Number.isFinite(xMin) || !Number.isFinite(xMax)) {
+      xMin = fallbackTMin;
+      xMax = fallbackTMax;
     }
-    const pad = (rawMax - rawMin) * 0.1;
-    return [rawMin - pad, rawMax + pad];
+    if (Math.abs(xMax - xMin) < 1e-6) {
+      xMin -= 0.5;
+      xMax += 0.5;
+    } else {
+      // 左右各留 2% 边距，保证曲线水平居中不贴边
+      const xPad = (xMax - xMin) * 0.02;
+      xMin -= xPad;
+      xMax += xPad;
+    }
+
+    if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
+      yMin = -1;
+      yMax = 1;
+    } else if (Math.abs(yMax - yMin) < 1e-6) {
+      const yPad = Math.max(1.0, Math.abs(yMax) * 0.15);
+      yMin -= yPad;
+      yMax += yPad;
+    } else {
+      // 上下各留 12% 边距，保证曲线垂直居中
+      const yPad = (yMax - yMin) * 0.12;
+      yMin -= yPad;
+      yMax += yPad;
+    }
+    return { xMin, xMax, yMin, yMax };
   }
 
   function createDefaultPages() {
@@ -191,7 +220,7 @@
   }
 
   function createWorkbenchController(deps) {
-    const { getProfile, onPersist, showToast, sendFocCmd, switchVofaGroup } = deps;
+    const { getProfile, onPersist, showToast, sendFocCmd, switchVofaGroup, exportAllCsv } = deps;
 
     let activePageId = null;
     let lastViewport = null;
@@ -199,6 +228,7 @@
     let ctxMenuEl = null;
     let modalEl = null;
     let hoverState = new Map(); // tileId -> { xPx, tHover }
+    let tileResizeObserver = null;
 
     function ensurePages() {
       const prof = getProfile();
@@ -445,9 +475,18 @@
 
     function openChannelPickerModal(tile) {
       const all = getAllAvailableChannels();
-      const curSet = new Set(tile.channels || []);
+      const hiddenSet = new Set(tile.hiddenChannels || []);
+      const curSet = tile.autoChannels
+        ? new Set(all.map((c) => c.key).filter((k) => !hiddenSet.has(k)))
+        : new Set(tile.channels || []);
       const html = `
-        <div class="tb-label">勾选此控件要显示的通道（保存后若为波形图会自动关闭「自适应通道」以保持手动选择）：</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <span class="tb-label">勾选要显示的通道（不勾选的隐藏，且不参与居中缩放）：</span>
+          <div style="display:flex;gap:4px">
+            <button type="button" class="btn" id="wbChSelAll" style="height:22px;padding:0 7px;font-size:11px">全选</button>
+            <button type="button" class="btn" id="wbChSelNone" style="height:22px;padding:0 7px;font-size:11px">全不选</button>
+          </div>
+        </div>
         <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;max-height:280px;overflow-y:auto;padding:4px">
           ${all
             .map(
@@ -460,13 +499,30 @@
             )
             .join("")}
         </div>`;
-      openModal(`选择显示通道 — ${tile.title}`, html, (body) => {
+      openModal(`通道显示选择 — ${tile.title}`, html, (body) => {
         const picked = Array.from(body.querySelectorAll("input:checked")).map((i) => i.value);
-        tile.channels = picked;
-        if (tile.type === "plot") tile.autoChannels = false;
+        const pickedSet = new Set(picked);
+        if (tile.type === "plot" && tile.autoChannels) {
+          tile.hiddenChannels = all.map((c) => c.key).filter((k) => !pickedSet.has(k));
+        } else {
+          tile.channels = picked;
+          tile.hiddenChannels = [];
+        }
         render();
         save();
       });
+      if (modalEl) {
+        const bAll = modalEl.querySelector("#wbChSelAll");
+        const bNone = modalEl.querySelector("#wbChSelNone");
+        if (bAll) {
+          bAll.onclick = () =>
+            modalEl.querySelectorAll('#wbModalBody input[type="checkbox"]').forEach((c) => (c.checked = true));
+        }
+        if (bNone) {
+          bNone.onclick = () =>
+            modalEl.querySelectorAll('#wbModalBody input[type="checkbox"]').forEach((c) => (c.checked = false));
+        }
+      }
     }
 
     function openTileConfigModal(tile) {
@@ -574,19 +630,39 @@
           },
         });
         items.push({
-          label: "自适应波形 (动态 Y 轴)",
+          label: "自适应波形 (XY轴自动变化并居中)",
           checked: !!tile.autoY,
           action: () => {
             tile.autoY = !tile.autoY;
+            if (tile.autoY) {
+              tile.xMinCustom = null;
+              tile.xMaxCustom = null;
+            }
             render();
             save();
-            showToast(tile.autoY ? "已开启：自适应波形 (动态 Y)" : "已关闭自适应波形（固定/手动 Y）");
+            showToast(tile.autoY ? "已开启：XY 双轴自适应居中" : "已关闭自适应波形（手动缩放模式）");
           },
         });
         items.push({ sep: true });
         items.push({
-          label: "选择显示通道…",
+          label: "通道显示选择…（勾选显隐）",
           action: () => openChannelPickerModal(tile),
+        });
+        items.push({
+          label: "立即居中复位 (Fit XY)",
+          action: () => {
+            tile.autoY = true;
+            tile.xMinCustom = null;
+            tile.xMaxCustom = null;
+            render();
+            save();
+          },
+        });
+        items.push({
+          label: "保存全部串口数据 CSV…",
+          action: () => {
+            if (exportAllCsv) exportAllCsv();
+          },
         });
         items.push({
           label: "设置固定 Y 刻度…",
@@ -771,25 +847,23 @@
       el.style.zIndex = String(tile.z || 1);
     }
 
-    function selectTracesForPlot(tile, vp) {
+    function getCandidateTracesForPlot(tile, vp) {
       if (!vp || !Array.isArray(vp.traces)) return [];
-      const prof = getProfile();
       if (tile.autoChannels) {
-        // 自适应通道：自动获取当前数据流中的所有有效通道
-        // 如果匹配当前 VOFA 组的通道配置，优先显示该组 marked visible 的通道；否则显示全部实时通道（最多 12 路）
-        const liveHw = vp.traces.filter((t) => t.key.startsWith("CH"));
-        if (prof && Array.isArray(prof.channels) && prof.channels.length === liveHw.length) {
-          const visKeys = new Set(
-            prof.channels.filter((c) => c.visible).map((c) => `CH${c.index}`)
-          );
-          if (visKeys.size > 0) {
-            return liveHw.filter((t) => visKeys.has(t.key));
-          }
-        }
-        return liveHw.slice(0, 12);
+        return vp.traces.filter((t) => t.key.startsWith("CH"));
       }
       const wanted = new Set(tile.channels || []);
       return vp.traces.filter((t) => wanted.has(t.key));
+    }
+
+    function selectTracesForPlot(tile, vp) {
+      const candidates = getCandidateTracesForPlot(tile, vp);
+      const hidden = new Set(tile.hiddenChannels || []);
+      return {
+        all: candidates,
+        visible: candidates.filter((t) => !hidden.has(t.key)),
+        hidden,
+      };
     }
 
     function renderPlotTile(tile, tileEl) {
@@ -810,35 +884,43 @@
       ctx.fillStyle = tc.canvas;
       ctx.fillRect(0, 0, w, h);
 
-      const padL = 50;
-      const padR = 10;
-      const padT = 8;
-      const padB = 20;
+      const padL = 52;
+      const padR = 12;
+      const padT = 10;
+      const padB = 22;
       const pw = Math.max(10, w - padL - padR);
       const ph = Math.max(10, h - padT - padB);
 
       const vp = lastViewport;
-      const traces = selectTracesForPlot(tile, vp);
+      const { all: allTraces, visible: traces, hidden } = selectTracesForPlot(tile, vp);
 
-      const tMin = vp ? vp.view_t_min : 0;
-      const tMax = vp ? Math.max(vp.view_t_max, tMin + 0.01) : 5;
+      const fbTMin = vp ? vp.view_t_min : 0;
+      const fbTMax = vp ? Math.max(vp.view_t_max, fbTMin + 0.01) : 5;
 
-      let yMin, yMax;
-      if (tile.autoY || !Number.isFinite(tile.yMin) || !Number.isFinite(tile.yMax) || tile.yMax <= tile.yMin) {
-        [yMin, yMax] = computeAutoY(traces);
-        tile._lastAutoY = [yMin, yMax];
+      let tMin, tMax, yMin, yMax;
+      if (tile.autoY) {
+        // XY 双轴自适应：窗口放大缩小都会自动重新计算 XY 范围，保证曲线始终居中
+        const bounds = computeAutoXY(traces, fbTMin, fbTMax);
+        tMin = bounds.xMin;
+        tMax = bounds.xMax;
+        yMin = bounds.yMin;
+        yMax = bounds.yMax;
+        tile._lastBounds = bounds;
       } else {
-        yMin = tile.yMin;
-        yMax = tile.yMax;
+        tMin = Number.isFinite(tile.xMinCustom) ? tile.xMinCustom : fbTMin;
+        tMax = Number.isFinite(tile.xMaxCustom) && tile.xMaxCustom > tMin ? tile.xMaxCustom : fbTMax;
+        yMin = Number.isFinite(tile.yMin) ? tile.yMin : -10;
+        yMax = Number.isFinite(tile.yMax) && tile.yMax > yMin ? tile.yMax : 10;
+        tile._lastBounds = { xMin: tMin, xMax: tMax, yMin, yMax };
       }
 
-      // Grid & axes
+      // Grid & axes (刻度密度随当前窗口像素宽高自动变化)
       ctx.strokeStyle = tc.gridMajor;
       ctx.lineWidth = 1;
       ctx.font = '10.5px "JetBrains Mono", Consolas, monospace';
       ctx.fillStyle = tc.textSec;
 
-      const yStep = niceStep(yMax - yMin, Math.max(3, Math.floor(ph / 42)));
+      const yStep = niceStep(yMax - yMin, Math.max(3, Math.floor(ph / 40)));
       const yStart = Math.ceil(yMin / yStep) * yStep;
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
@@ -852,7 +934,7 @@
         ctx.fillText(fmtNum(yv, yStep < 0.1 ? 3 : yStep < 1 ? 2 : 1), padL - 5, py);
       }
 
-      const xStep = niceStep(tMax - tMin, Math.max(3, Math.floor(pw / 85)));
+      const xStep = niceStep(tMax - tMin, Math.max(3, Math.floor(pw / 82)));
       const xStart = Math.ceil(tMin / xStep) * xStep;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
@@ -931,19 +1013,38 @@
         ctx.font = '12px "Segoe UI", sans-serif';
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("等待串口波形数据…（右键此图可开关自适应通道 / 自适应波形）", padL + pw / 2, padT + ph / 2);
+        ctx.fillText(
+          allTraces.length > 0
+            ? "当前通道均已隐藏 — 点击上方图例或右键勾选显示"
+            : "等待串口波形数据…（右键可开关 XY 自适应居中 / 通道选择）",
+          padL + pw / 2,
+          padT + ph / 2
+        );
       }
 
-      // Legend bar
+      // Clickable Legend bar (点击任意通道一键开关显隐)
       if (legEl) {
         const vals = (vp && vp.channel_vals) || {};
-        legEl.innerHTML = traces
+        legEl.innerHTML = allTraces
           .map((tr) => {
+            const isOff = hidden.has(tr.key);
             const v = vals[tr.key];
             const vs = Number.isFinite(v) ? fmtNum(v, 2) : "--";
-            return `<span class="wb-leg-chip"><i style="background:${esc(tr.color)}"></i><span>${esc(tr.label)}</span><strong class="mono">${vs}</strong></span>`;
+            return `<button type="button" class="wb-leg-chip ${isOff ? "is-hidden" : ""}" data-toggle-ch="${esc(tr.key)}" title="点击切换 ${esc(tr.label)} 显示/隐藏"><i style="background:${esc(tr.color)}"></i><span>${esc(tr.label)}</span><strong class="mono">${vs}</strong></button>`;
           })
           .join("");
+        legEl.querySelectorAll("[data-toggle-ch]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            const k = btn.dataset.toggleCh;
+            const set = new Set(tile.hiddenChannels || []);
+            if (set.has(k)) set.delete(k);
+            else set.add(k);
+            tile.hiddenChannels = Array.from(set);
+            renderPlotTile(tile, tileEl);
+            save();
+          };
+        });
       }
     }
 
@@ -1052,26 +1153,40 @@
         body.innerHTML = `
           <div class="wb-plot-legend"></div>
           <div class="wb-plot-wrap"><canvas></canvas></div>`;
+        const wrap = body.querySelector(".wb-plot-wrap");
         const cvs = body.querySelector("canvas");
+        if (tileResizeObserver && wrap) {
+          wrap._wbTile = tile;
+          wrap._wbTileEl = el;
+          tileResizeObserver.observe(wrap);
+        }
         cvs.addEventListener("wheel", (e) => {
           e.preventDefault();
-          // 滚轮缩放纵轴：自动切到手动 Y 模式
-          const cur = tile.autoY
-            ? tile._lastAutoY || [-1, 1]
-            : [tile.yMin ?? -1, tile.yMax ?? 1];
-          const mid = (cur[0] + cur[1]) / 2;
-          const half = Math.max(1e-4, (cur[1] - cur[0]) / 2) * (e.deltaY > 0 ? 1.18 : 0.85);
+          const b = tile._lastBounds || { xMin: 0, xMax: 5, yMin: -1, yMax: 1 };
+          const factor = e.deltaY > 0 ? 1.18 : 0.85;
           tile.autoY = false;
-          tile.yMin = mid - half;
-          tile.yMax = mid + half;
+          if (!e.shiftKey) {
+            const xm = (b.xMin + b.xMax) / 2;
+            const xh = Math.max(1e-4, (b.xMax - b.xMin) / 2) * factor;
+            tile.xMinCustom = xm - xh;
+            tile.xMaxCustom = xm + xh;
+          }
+          if (!e.altKey) {
+            const ym = (b.yMin + b.yMax) / 2;
+            const yh = Math.max(1e-4, (b.yMax - b.yMin) / 2) * factor;
+            tile.yMin = ym - yh;
+            tile.yMax = ym + yh;
+          }
           render();
           save();
         });
         cvs.addEventListener("dblclick", () => {
           tile.autoY = true;
+          tile.xMinCustom = null;
+          tile.xMaxCustom = null;
           render();
           save();
-          showToast("已恢复自适应波形 (动态 Y)");
+          showToast("已恢复 XY 双轴自适应居中");
         });
         cvs.addEventListener("mousemove", (e) => {
           const r = cvs.getBoundingClientRect();
@@ -1236,6 +1351,17 @@
     }
 
     function initDom() {
+      if (typeof ResizeObserver !== "undefined" && !tileResizeObserver) {
+        tileResizeObserver = new ResizeObserver((entries) => {
+          for (const ent of entries) {
+            const el = ent.target;
+            if (el._wbTile && el._wbTileEl) {
+              renderPlotTile(el._wbTile, el._wbTileEl);
+            }
+          }
+        });
+      }
+
       const gridEl = document.getElementById("wbGridCanvas");
       if (gridEl) {
         gridEl.addEventListener("contextmenu", (e) => {
@@ -1303,6 +1429,12 @@
 
       const btnAddBtn = document.getElementById("btnWbQuickAddBtn");
       if (btnAddBtn) btnAddBtn.addEventListener("click", () => addTile("button", 8, 2));
+
+      const btnSaveAll = document.getElementById("btnWbSaveAllCsv");
+      if (btnSaveAll && exportAllCsv) btnSaveAll.addEventListener("click", () => exportAllCsv());
+
+      const btnPrint = document.getElementById("btnWbPrint");
+      if (btnPrint) btnPrint.addEventListener("click", () => window.print());
 
       window.addEventListener("resize", () => refreshData(lastViewport));
     }

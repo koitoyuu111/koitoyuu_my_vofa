@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const JUSTFLOAT_TAIL: [u8; 4] = [0x00, 0x00, 0x80, 0x7F];
-const DEFAULT_MAX_FRAMES: usize = 500_000;
+const DEFAULT_MAX_FRAMES: usize = 5_000_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BookmarkEvent {
@@ -2345,8 +2345,8 @@ impl TelemetryEngine {
         let mut labels = BTreeMap::new();
         let mut data = BTreeMap::new();
 
-        for ch in &prof.channels {
-            if ch.index < st.columns.len() {
+        for col_idx in 0..st.columns.len() {
+            let (k, lbl) = if let Some(ch) = prof.channels.iter().find(|c| c.index == col_idx) {
                 let k = if !ch.alias.is_empty() {
                     ch.alias.clone()
                 } else {
@@ -2357,10 +2357,13 @@ impl TelemetryEngine {
                 } else {
                     format!("{} ({})", ch.name, ch.unit)
                 };
-                channel_keys.push(k.clone());
-                labels.insert(k.clone(), lbl);
-                data.insert(k, st.columns[ch.index][i0..i1].to_vec());
-            }
+                (k, lbl)
+            } else {
+                (format!("CH{}", col_idx), format!("CH{}", col_idx))
+            };
+            channel_keys.push(k.clone());
+            labels.insert(k.clone(), lbl);
+            data.insert(k, st.columns[col_idx][i0..i1].to_vec());
         }
         for mc in &prof.math_channels {
             if let Some(col) = st.cached_math.get(&mc.id) {
