@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,8 +14,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "Koitoyuu Scope"
-SOURCE = "Koitoyuu-Scope-source.zip"
-WIN = "Koitoyuu-Scope-windows-x64.zip"
+ARCHIVE_NAME = re.compile(r"Koitoyuu-Scope(?:-[0-9]+\.[0-9]+\.[0-9]+)?-(?:source|windows-x64)\.zip")
 FILES = ("LICENSE", "NOTICE.md", "THIRD_PARTY_NOTICES.txt", "README.md",
          "CHANGELOG.md", "CONTRIBUTING.md", "使用指南.md", "固件指令速查.md",
          "测试说明.md", "examples/模拟速度环.csv", "docs/使用手册.md", "docs/工程文档.md",
@@ -40,6 +40,28 @@ def revision():
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def previous_packages(out, current):
+    """Retire only our last published ZIPs, never unrelated files or modified copies."""
+    manifest = out / "SHA256SUMS.txt"
+    if not manifest.is_file():
+        return []
+    stale = []
+    for line in manifest.read_text("utf8").splitlines():
+        checksum, _, name = line.partition("  ")
+        if name in current or not ARCHIVE_NAME.fullmatch(name):
+            continue
+        path = out / name
+        if path.is_file() and not path.is_symlink() and digest(path) == checksum:
+            stale.append((path, checksum))
+    return stale
+
+
+def retire(stale):
+    for path, checksum in stale:
+        if path.is_file() and not path.is_symlink() and digest(path) == checksum:
+            path.unlink()
 
 
 def run(*args, cwd=ROOT):
@@ -89,6 +111,12 @@ def main():
         sys.exit("Version mismatch: package.json / Cargo.toml / tauri.conf.json")
     commit = revision() if opt.release else None
     out = ROOT/"dist"/("Scope" if commit else "Dev")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        sys.exit("Expected a numeric major.minor.patch version")
+    folder = "Koitoyuu-Scope-" + version
+    source_zip = folder + "-source.zip"
+    win_zip = folder + "-windows-x64.zip"
+    stale = previous_packages(out, {source_zip, win_zip})
     configure()
     if opt.offline:
         os.environ["CARGO_NET_OFFLINE"] = "true"
@@ -99,14 +127,14 @@ def main():
         app = stage/APP
         (app/"portable_data").mkdir(parents=True)
         if commit:
-            git("archive", "--format=zip", "--prefix=Koitoyuu-Scope/",
-                "--output="+str(stage/SOURCE), commit)
-            with ZipFile(stage/SOURCE) as z:
+            git("archive", "--format=zip", f"--prefix={folder}/",
+                "--output="+str(stage/source_zip), commit)
+            with ZipFile(stage/source_zip) as z:
                 if z.testzip() or any({"portable_data", "target", "dist", ".local-tools", "recordings"}
                                       .intersection(Path(n).parts) for n in z.namelist()):
                     sys.exit("Invalid source package")
                 z.extractall(Path(tmp)/"check")
-            snapshot = Path(tmp)/"check/Koitoyuu-Scope"
+            snapshot = Path(tmp)/"check"/folder
             run("node", "--test", *sorted(str(p) for p in (snapshot/"tests").glob("*.test.cjs")), cwd=snapshot)
             run(sys.executable, "-X", "utf8", "encoder-order/test_analyze.py", cwd=snapshot)
             swd = ROOT.parent/"koitoyuu_FOC_BLDC/dist/4310/4310_SWD.hex"
@@ -126,22 +154,26 @@ def main():
             "Keep this folder for local settings and recordings. Do not distribute its contents.\n", encoding="utf8")
         info = f"{APP} {version} | Windows x64\n"
         info += ("Git desktop/scope  "+commit if commit else "Local development build")+"\n"
+        info += f"Portable: {win_zip}\n"
+        if commit:
+            info += f"Source: {source_zip}\n"
         (stage/"VERSION.txt").write_text(info, encoding="utf8")
         shutil.copyfile(stage/"VERSION.txt", app/"VERSION.txt")
-        with ZipFile(stage/WIN, "w", ZIP_DEFLATED) as z:
+        with ZipFile(stage/win_zip, "w", ZIP_DEFLATED) as z:
             for path in sorted(app.rglob("*")):
                 if path.is_file():
-                    z.write(path, path.relative_to(stage).as_posix())
-        with ZipFile(stage/WIN) as z:
-            if z.testzip() or z.read(APP+"/"+APP+".exe") != (app/(APP+".exe")).read_bytes():
+                    z.write(path, folder + "/" + path.relative_to(app).as_posix())
+        with ZipFile(stage/win_zip) as z:
+            if z.testzip() or z.read(folder+"/"+APP+".exe") != (app/(APP+".exe")).read_bytes():
                 sys.exit("Invalid portable ZIP")
-        names = [WIN, "VERSION.txt", f"{APP}/{APP}.exe"]
+        names = [win_zip, "VERSION.txt", f"{APP}/{APP}.exe"]
         if commit:
             if revision() != commit:
                 sys.exit("Source changed during build. Release cancelled.")
-            names.append(SOURCE)
+            names.append(source_zip)
         (stage/"SHA256SUMS.txt").write_text("".join(f"{digest(stage/n)}  {n}\n" for n in names), encoding="utf8")
         publish(stage, out)
+        retire(stale)
         print(info, out)
 
 
