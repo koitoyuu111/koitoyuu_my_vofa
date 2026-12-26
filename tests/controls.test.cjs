@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 global.window={};
-require("../FluxScope/ui/foc4310.js");
-require("../FluxScope/ui/workbench-commands.js");
+require("../ui/foc4310.js");
+require("../ui/workbench-commands.js");
 const c=window.WorkbenchCommands;
 
 test("rate sender keeps one in flight, sends latest and drops stale sessions",async()=>{

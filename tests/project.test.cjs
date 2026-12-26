@@ -1,8 +1,8 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 global.window={};
-require("../FluxScope/ui/foc4310.js");
-require("../FluxScope/ui/workbench-commands.js");
-const p=require("../FluxScope/ui/project.js");
+require("../ui/foc4310.js");
+require("../ui/workbench-commands.js");
+const p=require("../ui/project.js");
 class Store{
   getItem(k){return this[k]??null;}
   setItem(k,v){this[k]=v;}

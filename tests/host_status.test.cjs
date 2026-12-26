@@ -7,7 +7,7 @@ const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { runInNewContext } = require('node:vm');
-const source = file => readFileSync(join(__dirname, '..', 'FluxScope', file), 'utf8');
+const source = file => readFileSync(join(__dirname, '..', file), 'utf8');
 
 function panel() {
   const timers = new Map(), calls = [];
@@ -337,6 +337,10 @@ test("4310 handshake corrects a saved group 5 to board group 0 without changing 
   runInNewContext(source('ui/foc4310.js'),context);
   runInNewContext(source('ui/group-library.js'),context);
   const foc=context.window.Foc4310;
+  assert.equal(context.window.SignalGroups.auto(),false);
+  mem.set("flux3.signal-groups.v1",JSON.stringify({auto:true}));
+  runInNewContext(source('ui/group-library.js'),context);
+  assert.equal(context.window.SignalGroups.auto(),true);
   let profile={status_decode:{},workbench_pages:[]};
   foc.applyGroupToProfile(profile,5);
   assert.equal(profile.channels[0].alias,"smo_th");

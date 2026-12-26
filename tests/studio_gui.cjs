@@ -171,7 +171,7 @@ async function main() {
     assert.match(await page.innerText("#devMsg"),/USB/);
     assert.ok(await page.isDisabled("#devApply") && await page.isDisabled("#devSave"));
     await click('[data-devtab="flash"]');
-    const hex=path.resolve(__dirname,"../4310-完整固件工程-R2/4310_SWD.hex");
+    const hex=process.env.KS_TEST_HEX || "";
     if(fs.existsSync(hex)){
       await page.fill("#flashPath",hex);
       await click("#checkHex");
@@ -247,6 +247,8 @@ async function main() {
       await click(".fs-channel-list header button");
       await chart.locator('.sc-chip[data-signal="'+initial+'"]').waitFor();
       const surface=chart.locator(".sc-overlay");
+      // Let the popover close and the chart finish its queued resize before sampling pixels.
+      await surface.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))));
       const box=await surface.boundingBox(), x=box.x+box.width*.61,y=box.y+box.height*.4;
       const mouse=page.mouse;
       const [a,b,blank]=await chart.locator(".sc-base").evaluate(el=>{
@@ -269,9 +271,11 @@ async function main() {
       const probe=async ([dx,dy])=>{await mouse.dblclick(box.x+dx,box.y+dy,{button:"left",delay:20});await sleep(170)};
       const read=()=>surface.getAttribute("aria-description");
       await probe(a);
+      await page.waitForFunction(el=>el.getAttribute("aria-description")?.startsWith("T1 "),await surface.elementHandle());
       console.log(id,"point 1",a,await read());
       assert.match(await read(),/^T1 .+ X [\d.]+ ms Y /);
       await probe(b);
+      await page.waitForFunction(el=>el.getAttribute("aria-description")?.includes("T2 "),await surface.elementHandle());
       console.log(id,"point 2",b,await read());
       assert.match(await read(),/T2 .+ X [\d.]+ ms Y /);
       assert.equal(await chart.locator(".sc-delta").isVisible(),false);
