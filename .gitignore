@@ -46,3 +46,5 @@ Thumbs.db
 *.pfx
 *.pem
 __pycache__/
+
+/.local-tools/

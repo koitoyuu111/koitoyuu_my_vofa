@@ -1,3 +1,11 @@
+# Koitoyuu Scope · Windows x64 交付
+
+- 开发构建直接双击 **build_scope.cmd**，输出到 dist/Dev。完整源码解压后也可构建。需要 Windows x64、Python 3.11 或更高版本、Rust stable x64 和相应的链接工具。首次构建由 Cargo 按锁文件获取依赖，缓存齐备后可加 --offline。运行需要 WebView2。
+- 本地正式交付使用 desktop/scope 分支。提交源码并退出上位机后双击 **release_scope.cmd**。额外需要 Git、Node.js 22+ 和 Python NumPy。脚本检查版本、工作树、源码包、前端、编码器分析及 Rust 测试，编译后更新 dist/Scope。两个入口均不推送、不连接硬件。
+- 直接启动 dist/Scope/Koitoyuu Scope/Koitoyuu Scope.exe。分发时使用 Koitoyuu-Scope-windows-x64.zip。源码包 Koitoyuu-Scope-source.zip 含锁文件和构建脚本。VERSION.txt 记录提交号，SHA256SUMS.txt 记录校验值。历史版本通过 Git 提交号获取。
+- 更新保留便携目录中的 portable_data。这里存放本机布局、录波、截图和切片，不随 ZIP 分发。个人数据请单独备份，避免分享整个运行目录。
+- 若电脑有单独安装的 Rust，可直接使用。此工作区还可用 .local-tools 下的本地 GNU 工具链和依赖缓存，它们不进入 Git 和交付包。已有 scripts/build-windows.ps1 仍可供 CI 使用。
+
 [工程文档](docs/工程文档.md)　[使用手册](docs/使用手册.md)　[界面原型](docs/界面原型.html)
 
 
