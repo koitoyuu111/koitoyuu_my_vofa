@@ -111,3 +111,25 @@
 #motorLab th{position:sticky;top:0;background:var(--wash)}
 #motorLab td:first-child,#motorLab th:first-child{text-align:left;font-weight:bold;color:var(--ok)}
 #motorLab tbody tr:hover{background:var(--accent-subtle)}
+
+#encoderLab{width:min(1080px,95vw);max-height:90vh;overflow:auto;margin:auto;padding:0;background:var(--sheet);color:var(--ink);border:1px solid var(--border);border-radius:9px;font-size:13px}
+#encoderLab::backdrop{background:#151d2870}
+#encoderLab header,#encoderLab .fit-tools,#encoderLab .fit-coeff{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#encoderLab header{padding:10px 18px;background:var(--wash);border-bottom:1px solid var(--border)}
+#encoderLab header strong{font-size:16px}
+#encoderLab header button{margin-left:auto}
+#encoderLab main{display:block;padding:14px 20px;height:auto;overflow:visible}
+#encoderLab h3{font-size:14px;margin:4px 0 10px;border-left:3px solid var(--mark);padding-left:8px}
+#encoderLab p{line-height:1.5;font-size:12px;margin:7px 0;color:var(--text-secondary)}
+#encoderLab .fit-coeff label{background:var(--wash);padding:7px;flex:1}
+#encoderLab .fit-preview,#encoderLab .fit-msg{color:var(--warn)}
+#encoderLab .fit-plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#encoderLab article{border:1px solid var(--border);background:var(--bg-canvas);padding:7px 12px}
+#encoderLab svg{width:100%;display:block;max-height:160px}
+#encoderLab text{font:11px var(--code);fill:currentColor}
+#encoderLab small{color:var(--text-secondary);font-size:11px}
+#encoderLab .fit-device{border-top:1px solid var(--border);margin-top:12px;padding-top:8px}
+#encoderLab [data-fit=save]{color:var(--danger);margin-left:auto}
+#encoderLab .fit-tools button:disabled{opacity:.48}
+
+#wbSweep[hidden],#wbEndSweep[hidden]{display:none!important}

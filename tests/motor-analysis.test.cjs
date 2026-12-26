@@ -61,3 +61,34 @@ test("raw buffer and discontinuities, braking time measured separately from perc
   for(let k=2000;k<n;k++)t[k]+=.1;
   assert.equal(M.snapshot(buf).steps.length,0);
 });
+
+test("signed 2/8 order fit, incomplete pairs and damping isolation",()=>{
+  const fit=require("../ui/encoder-model.js");
+  const rows=[];
+  for(const rpm of [-800,-600,-400,-200,200,400,600,800]){
+    const features=[2,8].map((k,i)=>{
+      const r= -((rpm*k*tau/60)**2)/6;
+      return {acc:[r*(i ? .04 : .13),r*.03],iq:[0,0],gain:1,lag:0};
+    });
+    rows.push({rpm,cycles:10,on:0,damping:0,dir:1,features,speed:Array(256).fill(0)});
+  }
+  assert.ok(fit.identify(rows.slice(0,5)).issue);
+  const z=fit.identify(rows);
+  assert.ok(z.fits.every(p=>p.ok&&p.error<1e-8));
+  assert.ok(Math.abs(z.fits[1].amp-.05)<1e-8);
+  assert.equal(fit.preview(rows[0],[0,0,0,0]).afterRms,0);
+  rows[1].damping=1;assert.ok(fit.identify(rows).issue);
+});
+test("closed-loop sweep requires every tone and estimates phase and -3dB crossing",()=>{
+  const plan=[10,20,30,40,50,60,66,70,74,80,90,100,120,140];
+  const c=Array.from({length:13},()=>new Float64Array(56000));
+  for(let k=0;k<c[0].length;k++){
+    const t=k/2000,h=plan[Math.floor(t/2)],p=t%2*tau*h;
+    c[0][k]=t;c[1][k]=400;c[2][k]=400+20*Math.sin(p-Math.atan(h/70))/Math.hypot(1,h/70);
+    c[3][k]=400+((t%2)<1.8?20*Math.sin(p):0);c[10][k]=1.2;c[11][k]=1;
+  }
+  const z=M.bandwidth(c);
+  assert.ok(z.complete&&Math.abs(z.hz-70)<.05);
+  assert.ok(Math.abs(z.rows[7].phase+45)<.02);
+  c[4][13000]=1.2;assert.equal(M.bandwidth(c).hz,null);
+});

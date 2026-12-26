@@ -60,17 +60,17 @@ test("3.0 local groups, chart visibility, active page and controls move together
   doc.views["flux3.chart.custom_9.scope.plot_1.channels"]={CH0:false};
   const orig=structuredClone(doc), migrated=p.upgrade(doc);
   assert.deepEqual(doc,orig);assert.equal(p.upgrade(migrated),migrated);
-  assert.equal(p.validate(doc).size,12);
-  assert.equal(migrated.groups.items[10].name,"old8");
-  assert.equal(migrated.groups.items[11].name,"old9");
-  assert.deepEqual(migrated.layouts.custom_11,doc.layouts.custom_9);
-  assert.equal(migrated.views["flux3.activePage.custom_10"],"main");
-  assert.deepEqual(migrated.views["flux3.chart.custom_11.scope.plot_1.channels"],{CH0:false});
+  assert.equal(p.validate(doc).size,13);
+  assert.equal(migrated.groups.items[11].name,"old8");
+  assert.equal(migrated.groups.items[12].name,"old9");
+  assert.deepEqual(migrated.layouts.custom_12,doc.layouts.custom_9);
+  assert.equal(migrated.views["flux3.activePage.custom_11"],"main");
+  assert.deepEqual(migrated.views["flux3.chart.custom_12.scope.plot_1.channels"],{CH0:false});
   let result;
   await p.apply(doc,active,store,{offline:async()=>{},file:async()=>{},save:async v=>{result=v}});
-  assert.equal(result.operating_mode,"custom_10");
+  assert.equal(result.operating_mode,"custom_11");
   assert.deepEqual(result.workbench_pages,doc.profile.workbench_pages);
-  assert.equal(JSON.parse(store["flux3.signal-groups.v1"]).items[11].name,"old9");
+  assert.equal(JSON.parse(store["flux3.signal-groups.v1"]).items[12].name,"old9");
   doc.layouts.grp_8=doc.layouts.grp_0;
   assert.throws(()=>p.validate(doc),/组 8/);
 });
@@ -83,7 +83,7 @@ test("local upgrade is reversible on save failure and never shifts group 8 twice
   await assert.rejects(p.migrateLocal(active,store,async()=>{throw Error("disk")}));
   assert.deepEqual({...store},orig);
   assert.ok(await p.migrateLocal(active,store,async v=>{active.operating_mode=v.operating_mode}));
-  assert.equal(active.operating_mode,"custom_10");
+  assert.equal(active.operating_mode,"custom_11");
   assert.ok(!await p.migrateLocal(active,store,async()=>assert.fail()));
   const {doc}=fixture();
   doc.profile.operating_mode="grp_8";
@@ -96,7 +96,18 @@ test("3.1 custom group 9 with twelve channels migrates exactly once",()=>{
   doc.groups.items={9:{name:"my9",channels:Array.from({length:12},(_,i)=>["c"+i,"A"])}};
   doc.profile.operating_mode="custom_9";
   const d=p.upgrade(doc);
-  assert.equal(d.profile.operating_mode,"custom_10");
-  assert.equal(d.groups.items[10].name,"my9");
+  assert.equal(d.profile.operating_mode,"custom_11");
+  assert.equal(d.groups.items[11].name,"my9");
   assert.equal(p.upgrade(d),d);
+});
+
+test("3.2 custom group 10 migrates once without touching group 9",()=>{
+ const {doc}=fixture();
+ doc.groups.builtinCount=10;
+ doc.groups.items={10:{name:"lab",channels:Array.from({length:12},()=>["x",""]) }};
+ doc.profile.operating_mode="custom_10";
+ const d=p.upgrade(doc);
+ assert.equal(d.profile.operating_mode,"custom_11");
+ assert.equal(d.groups.items[11].name,"lab");
+ assert.equal(p.upgrade(d),d);
 });

@@ -1,6 +1,8 @@
 // Shared by the capture widget, the offline worker and the regression tests.
 (function(root){
   "use strict";
+  if(typeof importScripts==="function")importScripts("encoder-model.js");
+  const model=typeof module!=="undefined"?require("./encoder-model.js"):root.EncoderModel;
   const tau=2*Math.PI, orders=[2,8,16,24], bins=256;
   const fmt=(n,d=2)=>Number.isFinite(n)?String(+n.toFixed(d)):"—";
   const wrap=x=>x-Math.round(x);
@@ -127,10 +129,80 @@
     }
     return out;
   }
+  // Locate contiguous tones from actual 10 kHz reference, not the host send time.
+  function bandwidth(c){
+    const [t,target,v,ref]=c,plan=[10,20,30,40,50,60,66,70,74,80,90,100,120,140];
+    const tones=[];
+    let start=-1,last=-1;
+    function measure(i,j){
+      if(i<0||t[j]-t[i]<1.70||t[j]-t[i]>1.85)return;
+      let count=0;
+      for(let p=i+1;p<=j;p++){
+        if(t[p]<t[p-1]||t[p]-t[p-1]>.006||c[11][p]!==1||target[p]!==400||
+            c[7][p]!==c[7][i]||c[8][p]!==c[8][i]||c[12][p]!==c[12][i]||
+            Math.abs(c[4][p])>=.95*c[10][p])return;
+        if(ref[p-1]<=400&&ref[p]>400)count++;
+      }
+      const estimate=(count+1)/(t[j]-t[i]);
+      const f=plan.find(h=>Math.abs(h-estimate)<.65);
+      if(!f)return;
+      let a=0,b=0,d=0,e=0,n=0;
+      for(let p=i;p<=j;p++){
+        const dt=t[p]-t[i];
+        if(dt<.2||dt>=1.7)continue;
+        const s=Math.sin(tau*f*dt),co=Math.cos(tau*f*dt);
+        a+=(ref[p]-400)*s;b+=(ref[p]-400)*co;
+        d+=(v[p]-400)*s;e+=(v[p]-400)*co;n++;
+      }
+      const amp=Math.hypot(a,b)*2/n;
+      if(n<1500||!(amp>=18&&amp<=22))return;
+      const gain=Math.hypot(d,e)/Math.hypot(a,b);
+      tones.push({hz:f,gain,db:20*Math.log10(gain),phase:Math.atan2(e*a-d*b,d*a+e*b)*180/Math.PI,
+        t:t[i],amp,config:[7,8,10,12].map(k=>c[k][i]).join("/")});
+    }
+    for(let k=0;k<t.length;k++){
+      if(target[k]===400&&Math.abs(ref[k]-400)>.1&&Math.abs(ref[k]-400)<=20.01){
+        if(last>=0&&t[k]-t[last]>.08){measure(start,last);start=-1;}
+        if(start<0)start=k;
+        last=k;
+      }
+    }
+    measure(start,last);
+    if(!tones.length)return null;
+    const rows=tones.slice(Math.max(0,tones.map(x=>x.hz).lastIndexOf(10)));
+    let hz=null;
+    const complete=rows.length===plan.length&&rows.every((r,i)=>r.hz===plan[i]&&
+      r.config===rows[0].config&&Math.abs(r.t-rows[0].t-i*2)<.05);
+    if(complete){
+      for(let i=1;i<rows.length;i++){
+        const a=rows[i-1],b=rows[i];
+        if(a.db>-3.0103&&b.db<=-3.0103){
+          hz=a.hz+(b.hz-a.hz)*(-3.0103-a.db)/(b.db-a.db);break;
+        }
+      }
+    }
+    return {rows,hz,complete};
+  }
   function analyze(c,group){
     const [t,r,v]=c,n=t.length;
     if(n<5||c.some(col=>col.length!==n||!col.every(Number.isFinite)))throw Error("记录过短、缺列或含有无效值");
-    const steps=[],steady=[],notes=new Set();
+    if(group===10){
+      const diagnosis=[];
+      for(let i=0,j;i<n;i=j){
+        j=i+1;
+        while(j<n&&t[j]>=t[j-1]&&t[j]-t[j-1]<.01&&[1,9,10,11].every(k=>c[k][i]===c[k][j]))j++;
+        let a=i;while(a<j&&t[a]-t[i]<.5)a++;
+        if(j-a>=10&&c[11][i]===2&&r[i]!==0&&c[10][i]===3){
+          const raw=stats(c[5],a,j),fit=stats(c[6],a,j),angle=stats(c[7],a,j);
+          diagnosis.push({t:t[a],rpm:r[i],on:c[9][i],raw:raw.sd,fit:fit.sd,span:angle.hi-angle.lo});
+        }
+      }
+      if(!diagnosis.length)throw Error("组 10 需有感速度运行稳态记录");
+      return {group,n,diagnosis,steps:[],steady:[],pairs:[],notes:[]};
+    }
+    const sweep=group===3?bandwidth(c):null;
+    if(sweep)return {group,n,steps:[],steady:[],pairs:[],notes:[],sweep};
+    const steps=[],steady=[],cycles=[],notes=new Set();
     if(group===2){
       for(const q of [1,2]){
         let i=0;
@@ -172,13 +244,17 @@
             Object.assign(row,spectrum(c,k,j,group));
           }catch(e){row.issue=e.message;notes.add(e.message);}
           steady.push(row);
+          if(group===9&&row.features){
+            const wave=model.sample(c,k,j,row);
+            if(wave)cycles.push(wave);
+          }
         }
       }
       i=j;
       if(steps.length+steady.length>1000)throw Error("分段过多，请截取单次实验");
     }
     if(!steps.length&&!steady.length)throw Error("没有完整的阶跃或稳速段，请检查组号和采集时间");
-    return {group,n,steps,steady,pairs:group===9?pairs(steady):[],notes:[...notes]};
+    return {group,n,steps,steady,cycles,fit:model.identify(cycles),pairs:group===9?pairs(steady):[],notes:[...notes]};
   }
   function csv(text){
     const lines=text.replace(/^\uFEFF/,"").trim().split(/\r?\n/);
@@ -189,7 +265,8 @@
       if(h.length===13&&h[3].includes("实际给定转速")&&h[11].includes("速度外环"))group=3;
       if((h.length===13||(h.length===14&&h[13]==="ref_angle_rad"))&&h[3].includes("机械角")&&h[6].includes("补偿")&&h[7].includes("齿槽开关"))group=9;
     }
-    if(!group)throw Error("请选择默认通道名的速度环、齿槽对照或 20 kHz 阶跃 CSV");
+    if(h.length===13&&h[0]==="time_s"&&h[2].includes("原始机械角")&&h[6].includes("修正转速"))group=10;
+    if(!group)throw Error("请选择默认通道名的速度环、齿槽对照、编码器诊断或 20 kHz 阶跃 CSV");
     const c=h.map(()=>new Float64Array(lines.length));
     for(let k=0;k<lines.length;k++){
       const cells=lines[k].split(",");
@@ -204,14 +281,14 @@
   }
   function snapshot(buf){
     const [group,partial]=new Uint32Array(buf,0,2),n=(buf.byteLength-8)/56;
-    if(![3,9].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
+    if(![3,9,10].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
     const cols=[new Float64Array(buf,8,n)];
     for(let k=0;k<12;k++)cols.push(new Float32Array(buf,8+n*(8+4*k),n));
     const result=analyze(cols,group);
     if(partial)result.notes.push("只分析当前连续段，最多最近 60 万帧");
     return result;
   }
-  const api={trace,summary,analyze,csv,snapshot,fmt};
+  const api={trace,summary,analyze,csv,snapshot,fmt,bandwidth};
   if(typeof module!=="undefined")module.exports=api;
   else if(typeof document!=="undefined")root.MotorAnalysis=api;
   else root.onmessage=async({data})=>{

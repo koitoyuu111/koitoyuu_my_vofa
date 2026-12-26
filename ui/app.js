@@ -2372,6 +2372,7 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
         const chk = await invoke("check_data_seq");
         const linkChanged = state.isStreaming !== chk.is_streaming;
         state.isStreaming = chk.is_streaming;
+        window.EncoderLab.link(chk.is_streaming ? chk.foc_serial?.[0]??null : null);
         currentTrace.link(chk.is_streaming ? chk.foc_serial?.[0]??null : null);
         device?.link(chk.is_streaming,chk.foc_serial?.[0]??null,chk.recorder);
         foc4310Ctrl.updateLink(chk.is_streaming ? chk.foc_serial : null,chk.foc_activity);

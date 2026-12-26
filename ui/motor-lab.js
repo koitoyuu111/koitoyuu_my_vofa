@@ -1,9 +1,9 @@
-// Local-only analysis. No control, tuning or serial command is issued.
+// Offline analysis with a separate opt-in encoder board panel.
 (function(){
   const {fmt}=window.MotorAnalysis;
   const dialog=document.createElement("dialog");
   dialog.id="motorLab";
-  dialog.innerHTML='<div class="ml-head"><strong>4310　性能分析</strong><button class="btn" data-buffer>读取当前组</button><button class="btn btn-primary" data-file>选择 CSV</button><input hidden type="file" accept=".csv"><button class="btn" data-copy disabled>复制表格</button><button class="btn" data-close>关闭</button></div>'+
+  dialog.innerHTML='<div class="ml-head"><strong>4310　性能分析</strong><button class="btn" data-encoder>编码器辨识</button><button class="btn" data-buffer>读取当前组</button><button class="btn btn-primary" data-file>选择 CSV</button><input hidden type="file" accept=".csv"><button class="btn" data-copy disabled>复制表格</button><button class="btn" data-close>关闭</button></div>'+
     '<div class="ml-status" role="status">离线分析 · 保留工作台数据</div><div class="ml-body"></div>';
   document.body.append(dialog);
   const get=s=>dialog.querySelector(s),status=get(".ml-status"),body=get(".ml-body"),input=get("input");
@@ -29,15 +29,31 @@
     add("h3","阶跃响应");
     add("p","电流组读回 20 kHz 捕获后，曲线下方自动显示指标。这里也可打开已保存的阶跃 CSV。");
     add("h3","速度与机械阶次");
-    add("p","在 03 速度环或 09 齿槽对照组读取当前段原始样本，或选择这两组默认通道名的全通道 CSV。每个转速保持 0.5 秒后至少再记录两整圈。");
+    add("p","在 03 速度环、09 齿槽对照或 10 编码器诊断组读取当前段原始样本，或选择这些组默认通道名的全通道 CSV。每个转速保持 0.5 秒后至少再记录两整圈。");
     add("h3","抗齿槽对照");
     add("p","组 9 中保持同向、同速、同负载、同带宽及同阻尼，确认齿槽表有效。手动分别记录关和开，程序自动配对。分析不会改变电机状态。");
     add("p","组 9 可在末列附加独立、同步、同方向的机械角 ref_angle_rad（弧度）计算角误差。仅有板载编码器时提供阶次线索，不生成修正表。");
   }
   function render(z,name){
     body.replaceChildren();
-    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",9:"齿槽对照"})[z.group];
+    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",9:"齿槽对照",10:"编码器诊断"})[z.group];
     report=status.textContent+"\n"+z.notes.join("\n")+"\n";
+    window.EncoderLab.update(z);
+    if(z.diagnosis){
+      table("编码器测速对照 · RPM",["起点 s","目标 RPM","开关","原始 σ","候选 σ","角误差峰峰值 °"],
+        z.diagnosis.map(d=>[f(d.t),f(d.rpm),d.on?"开":"关",f(d.raw),f(d.fit),fmt(d.span,5)]));
+      add("p","两路取自同一运行状态，关闭时仍可预览。实际效果请比较相同工况下开关两次独立实验。");
+    }
+    if(z.sweep){
+      const s=z.sweep;
+      table("速度环指令跟踪 · "+(s.hz!=null?"−3 dB 带宽约 "+f(s.hz)+" Hz":s.complete?"未找到 −3 dB 交点":"扫频不完整，暂不计算带宽"),
+        ["起点 s","频率 Hz","输入幅值 RPM","幅值比","增益 dB","相位 °"],
+        s.rows.map(r=>[f(r.t),r.hz,f(r.amp),fmt(r.gain,4),f(r.db),f(r.phase)]));
+      add("p","使用组 3 CH2 实际给定与 CH1 编码器滤波转速。每档取 0.2～1.7 秒做同步解调，按单位增益的 −3.01 dB 交点插值。此记录优先显示扫频，稳态实验请另行采集。");
+    }
+    if(z.fit?.fits){
+      table("正反转自动辨识 · 点上方「编码器辨识」看 360° 预览",["阶次","候选峰值 °","相位 °","留出误差","筛选"],z.fit.fits.map(k=>[k.k,fmt(k.amp,5),f(k.phase),pct(k.error*100),k.ok?"候选":"拒绝"]));
+    }else if(z.fit?.issue)add("p",z.fit.issue);
     z.notes.forEach(n=>add("p",n));
     const current=z.group===2;
     if(z.pairs.length){
@@ -65,6 +81,7 @@
   }
   async function run(file){
     const token=++request;
+    window.EncoderLab.update(null);
     worker?.terminate();report="";get("[data-copy]").disabled=true;
     body.replaceChildren();status.textContent="正在读取原始采样…";
     function fail(msg){
@@ -86,6 +103,7 @@
       worker.postMessage({file,buf},buf?[buf]:[]);
     }catch(e){fail(e);}
   }
+  get("[data-encoder]").onclick=()=>window.EncoderLab.open();
   get("[data-buffer]").onclick=()=>run(null);
   get("[data-file]").onclick=()=>input.click();
   input.onchange=()=>{const file=input.files[0];input.value="";if(file)run(file);};

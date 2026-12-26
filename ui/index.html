@@ -364,6 +364,7 @@
               <div id="wbPageTabs" style="display:flex;gap:4px"></div>
             </div>
             <div style="display:flex;align-items:center;gap:6px">
+              <button class="btn" id="wbSweep" hidden>速度扫频</button><button class="btn" id="wbEndSweep" hidden title="结束扰动，保持基础转速">撤销扫频</button>
               <button class="btn" id="wbMotorLab" title="阶跃 · 机械阶次 · 齿槽对照">性能分析</button>
               <button class="btn" id="wbStep" hidden title="定位或添加阶跃捕获控件">阶跃捕获</button>
               <button class="btn btn-primary" id="wbCmdLibrary">指令库</button>
@@ -1558,6 +1559,8 @@
   <script src="workbench.js"></script>
   <script src="tune-list.js"></script>
   <script src="journal.js"></script>
+  <script src="encoder-model.js"></script>
+  <script src="encoder-lab.js"></script>
   <script src="motor-analysis.js"></script>
   <script src="motor-lab.js"></script>
   <script src="current-trace.js"></script>

@@ -9,7 +9,7 @@ use std::{
 
 const WRITABLE: usize = 31;
 const TOTAL: usize = 45;
-const VERSION: u32 = 30202;
+const VERSION: u32 = 30300;
 static SERIAL: AtomicU32 = AtomicU32::new(1);
 
 fn crc(words: impl Iterator<Item = u32>) -> u32 {
@@ -71,7 +71,7 @@ impl TelemetryEngine {
             while start.elapsed() < Duration::from_millis(550) {
                 if let Some((epoch, v)) = self.tuning_reply.lock().unwrap().take() {
                     if epoch == ep && v[0] == token && v[1] == 254 && v[2] == page {
-                        if !matches!(v[3], 30100 | 30200 | 30201 | VERSION) || v[6] != TOTAL as u32 {
+                        if !matches!(v[3], 30100 | 30200 | 30201 | 30202 | VERSION) || v[6] != TOTAL as u32 {
                             return Err("参数协议版本不匹配".into());
                         }
                         return Ok(v);
@@ -122,6 +122,59 @@ impl TelemetryEngine {
             "捕获页 {} 无有效应答，请确认 App 3.2.0 和 USB 连接",
             page
         ))
+    }
+
+    fn fit_read(&self, ep:u64) -> Result<Vec<u32>,String> {
+        let w=self.trace_page(ep,194).map_err(|_|"请确认已连接 3.3.0 固件和 USB JustFloat")?;
+        if w[3]!=VERSION || w[11]!=(crc(w[7..11].iter().copied()) & 0xffffff) {
+            return Err("编码器参数版本或校验不符".into());
+        }
+        Ok(w)
+    }
+    pub fn encoder_fit(&self, ep:u64, action:&str, expected:u32, values:Vec<f32>, confirmed:bool) -> Result<Value,String> {
+        let _guard=self.tuning_busy.try_lock().map_err(|_|"设备查询进行中")?;
+        let mut p=self.fit_read(ep)?;
+        if action=="startSweep" || action=="cancelSweep" {
+            let start=action=="startSweep";
+            if start && (!confirmed || p[4]&512==0 || p[4]&256!=0){
+                return Err("需已使能有感纯速度、组 3、关闭齿槽且 +400 RPM 稳定至少 0.5 秒".into());
+            }
+            self.tune_send(ep,&[(0xa0,if start{23089.}else{0.})])?;
+            thread::sleep(Duration::from_millis(30));
+            p=self.fit_read(ep)?;
+            if (p[4]&256!=0)!=start {return Err("扫频未确认，请查看实际给定转速".into());}
+        } else if action!="read" {
+            if !confirmed || p[4]&1==0 || expected!=p[11] {return Err("请停机并重新读取板端系数".into());}
+            let mut frames=Vec::new();
+            let mut wanted=p[11];
+            match action {
+                "apply"=>{
+                    if values.len()!=4 || !values.iter().all(|x|x.is_finite()) {return Err("无效拟合".into());}
+                    let a=values[0].hypot(values[1]);let b=values[2].hypot(values[3]);
+                    if a>0.6 || b>0.15 || 2.*a+8.*b>2. || a+b==0. {return Err("拟合超出幅值或斜率限制".into());}
+                    wanted=tag(&values);
+                    frames.push((0x78,wanted as f32));
+                    for (i,v) in values.iter().enumerate(){frames.push((0x79+i as u8,*v));}
+                    frames.push((0x7d,(wanted^0x3510a) as f32));
+                }
+                "on"=>frames.push((0x7e,1.)),
+                "off"=>frames.push((0x7e,0.)),
+                "reload"=>frames.push((0x7e,2.)),
+                "clear"=>{frames.push((0x7e,3.));wanted=tag(&[0.;4]);}
+                "save"=>{frames.push((0x7e,4.));frames.push((0x7f,(wanted^0x571abc) as f32));}
+                _=>return Err("未知操作".into())
+            }
+            self.tune_send(ep,&frames)?;
+            thread::sleep(Duration::from_millis(if action=="save"{120}else{25}));
+            p=self.fit_read(ep)?;
+            if p[6]!=0 || (action!="reload" && p[11]!=wanted) ||
+               (action=="save" && p[4]&16==0) ||
+               (action!="save" && (p[4]&4!=0)!=(action=="on")) {
+                return Err(format!("板端未确认操作（{}），请核对停机、标定和系数后重读",p[6]));
+            }
+        }
+        let c:Vec<_>=p[7..11].iter().map(|&x|f32::from_bits(x)).collect();
+        Ok(json!({"flags":p[4],"seq":p[5],"values":c,"tag":p[11]}))
     }
 
     pub fn current_trace(&self, ep: u64, action: &str) -> Result<Value, String> {
@@ -235,7 +288,7 @@ impl TelemetryEngine {
             }
         }
         Ok(
-            json!({"version":match version {VERSION=>"3.2.2",30201=>"3.2.1",30200=>"3.2.0",_=>"3.1.0"},"values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
+            json!({"version":match version {VERSION=>"3.3.0",30202=>"3.2.2",30201=>"3.2.1",30200=>"3.2.0",_=>"3.1.0"},"values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
         )
     }
 }

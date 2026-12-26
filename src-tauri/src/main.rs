@@ -137,6 +137,13 @@ fn save_current_trace(rows:Vec<[f32;8]>,trigger:usize,flags:u32,bw:f32,kp:f32,ki
 }
 
 #[tauri::command]
+async fn encoder_fit(state: State<'_,AppState>,epoch:u64,action:String,expected:u32,values:Vec<f32>,confirmed:bool) -> Result<Value,String> {
+    let eng=state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.encoder_fit(epoch,&action,expected,values,confirmed))
+        .await.map_err(|e|e.to_string())?
+}
+
+#[tauri::command]
 async fn current_trace(state: State<'_,AppState>,epoch:u64,action:String) -> Result<Value,String> {
     let eng=state.engine.clone();
     tauri::async_runtime::spawn_blocking(move || eng.current_trace(epoch,&action))
@@ -852,6 +859,7 @@ fn main() {
             check_data_seq,
             query_foc_status,
             save_current_trace,
+            encoder_fit,
             current_trace,
             tune_board,
             flasher::firmware_inspect,

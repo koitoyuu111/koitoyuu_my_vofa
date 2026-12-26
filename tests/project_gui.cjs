@@ -64,6 +64,9 @@ async function main() {
     await click('[data-group="grp_9"]');
     await page.waitForSelector('[data-group="grp_9"][aria-pressed=true]');
     await snap("comparison");
+    await click('[data-group="grp_10"]');
+    await page.waitForSelector('[data-group="grp_10"][aria-pressed=true]');
+    await snap("group10");
     await click('[data-group="grp_3"]');
     await click("#wbMotorLab");
     await click("#motorLab [data-buffer]");
@@ -71,11 +74,21 @@ async function main() {
     console.log("buffer",await page.locator(".ml-status").textContent());
     await page.waitForSelector("#motorLab table");
     for(const [k,file] of process.argv.slice(4).entries()){
-      await page.setInputFiles("#motorLab input",file);
-      await page.waitForFunction(name=>document.querySelector(".ml-status").textContent.includes(name),path.basename(file),{timeout:15000});
+      await page.setInputFiles("#motorLab input",file,{timeout:30000});
+      await page.waitForFunction(name=>document.querySelector(".ml-status").textContent.includes(name),path.basename(file),{timeout:30000});
       await page.waitForSelector("#motorLab table");
       console.log("PASS CSV",await page.locator(".ml-status").textContent());
+      if(file.includes("bench-model"))assert.match(await page.locator("#motorLab .ml-body").textContent(),/71\.06 Hz/);
       await snap("motor-"+k);
+      if(await page.locator("#fitSeg").count()){
+        await click("#motorLab [data-encoder]");
+        await page.waitForSelector("#encoderLab .fit-plots svg");
+        assert.equal(await page.locator("#encoderLab svg").count(),4);
+        assert.ok(await page.locator("#encoderLab [data-fit=apply]").isDisabled());
+        console.log("fit",await page.locator("#encoderLab .fit-preview").textContent());
+        await snap("encoder");
+        await click("#fit2");await click("#encoderLab [data-close]");
+      }
     }
     await click("#motorLab [data-close]");
     await click('[data-group="grp_2"]');
@@ -150,7 +163,7 @@ async function main() {
     await page.fill('.signal-editor [name="size"]',"16");
     await page.fill('.sg-list label:last-child input:first-of-type',"实际电压");
     await click('.signal-editor button[type=submit]');
-    await page.waitForSelector('[data-group="custom_10"][aria-pressed=true]');
+    await page.waitForSelector('[data-group="custom_11"][aria-pressed=true]');
     await click("#newWorkspace");
     await page.waitForSelector(".wb-page-tab:nth-child(2).active");
     await page.locator(".wb-page-tab.active").dblclick();
@@ -170,8 +183,8 @@ async function main() {
     assert.equal(await page.locator('input[data-param="low_gain"],input[data-param="vlow_gain"]').count(),0);
     assert.equal(await page.locator('#devRows input[data-param]').count(),29);
     const exported=JSON.parse(fs.readFileSync(project,"utf8"));
-    assert.equal(exported.layouts.custom_10.channels[15].name,"实际电压");
-    assert.equal(exported.layouts.custom_10.workbench_pages.at(-1).tiles.at(-1).spin,true);
+    assert.equal(exported.layouts.custom_11.channels[15].name,"实际电压");
+    assert.equal(exported.layouts.custom_11.workbench_pages.at(-1).tiles.at(-1).spin,true);
     assert.equal(exported.views["flux3.muted.grp_3"].CH0,true);
     assert.equal(exported.profile.connection.last_port,undefined);
     await click(".ks-project [data-close]");
@@ -180,19 +193,19 @@ async function main() {
     await page.waitForSelector('[data-group="grp_3"]:has-text("待恢复")');
     await sleep(300);await linkFile();
     await click("#ksProject");
-    for(const broken of ["{",JSON.stringify({...exported,version:89}),JSON.stringify({...exported,layouts:{custom_10:{}}})]){
+    for(const broken of ["{",JSON.stringify({...exported,version:89}),JSON.stringify({...exported,layouts:{custom_11:{}}})]){
       fs.writeFileSync(project,broken);
       await click(".ks-project [data-import]");await sleep(180);
       assert.ok(await status.textContent());assert.ok(!await page.locator(".ks-project [data-apply]").isVisible());
     }
     console.log("PASS invalid JSON, version and inactive layout refused");
     // Recreate a pre-3.1 saved project, including the first local group and its views.
-    const legacy=JSON.parse(JSON.stringify(exported).replaceAll("custom_10","custom_8"));
+    const legacy=JSON.parse(JSON.stringify(exported).replaceAll("custom_11","custom_8"));
     // A real 3.0 file cannot include the new layout visited above.
-    delete legacy.layouts.grp_9;
-    for (const key of Object.keys(legacy.views)) if (key.split(".")[2]==="grp_9") delete legacy.views[key];
+    delete legacy.layouts.grp_9;delete legacy.layouts.grp_10;
+    for (const key of Object.keys(legacy.views)) if (["grp_9","grp_10"].includes(key.split(".")[2])) delete legacy.views[key];
     delete legacy.groups.builtinCount;
-    legacy.groups.items[8]=legacy.groups.items[10];delete legacy.groups.items[10];
+    delete legacy.groups.items[10];legacy.groups.items[8]=legacy.groups.items[11];delete legacy.groups.items[11];
     fs.writeFileSync(project,JSON.stringify(legacy));
     await click(".ks-project [data-import]");await sleep(250);
     assert.match(await status.textContent(),/顺延/);
@@ -209,7 +222,7 @@ async function main() {
     await apply();
     assert.doesNotMatch(await page.innerText('[data-group="grp_3"]'),/待恢复/);
     await page.waitForSelector('.wb-val-item.signal-off[data-telemetry="CH0"]');
-    await click('[data-group="custom_10"]');
+    await click('[data-group="custom_11"]');
     await page.waitForSelector('.wb-page-tab.active:has-text("验证页")');
     await page.waitForSelector('.cmd-tile .cmd-auto');
     await click("#ksProject");await click(".ks-project [data-restore]");

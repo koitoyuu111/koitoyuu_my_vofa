@@ -1103,6 +1103,7 @@
       if(gridEl.dataset.page)scrollOffsets.set(gridEl.dataset.page,gridEl.scrollTop);
       gridEl.dataset.page=JSON.stringify([currentGroup()?.key,page?.id]);
       const scroll=scrollOffsets.get(gridEl.dataset.page)||0;
+      for(const id of ["wbSweep","wbEndSweep"])document.getElementById(id).hidden=currentGroup()?.key!=="grp_3";
       document.getElementById("wbStep").hidden=currentGroup()?.key!=="grp_2";
       gridEl.innerHTML = "";
       if (!page) return;
@@ -1158,6 +1159,8 @@
       };
       if(wbBwBtn)wbBwBtn.onclick=sendWbBw;
       if(wbBwInp)wbBwInp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();sendWbBw();}};
+      document.getElementById("wbSweep").onclick=()=>window.EncoderLab.sweep(true,showToast);
+      document.getElementById("wbEndSweep").onclick=()=>window.EncoderLab.sweep(false,showToast);
       document.getElementById("wbStep").onclick=()=>{
         const item=document.querySelector("#wbGridCanvas .wb-tile-current_trace");
         if(item)item.scrollIntoView({block:"nearest",inline:"nearest"});

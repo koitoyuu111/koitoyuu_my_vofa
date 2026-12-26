@@ -1,4 +1,4 @@
-/* FluxScope — koitoyuu 24V 4310 FOC Firmware Control & 10-Group VOFA Preset Module
+/* FluxScope — koitoyuu 24V 4310 FOC Firmware Control & 11-Group VOFA Preset Module
  *
  * 对应固件：koitoyuu_FOC_4310 (STM32G431CBU6 + STSPIN32G4 + MT6835 + INA240A1)
  * 上行协议：VOFA+ JustFloat, 12 float 通道 + {00 00 80 7F}, 5kHz (VOFA_DIV=4)
@@ -71,7 +71,7 @@
     "13": { label: "辨识失败", color: "#EF4444" }
   };
 
-  // 10 个 VOFA 显示组（与 Moto.c 中 Moto_VOFA_BuildFrame() 的 switch(vofa_grp) 完全一致）
+  // 11 个 VOFA 显示组（与 Moto.c 中 Moto_VOFA_BuildFrame() 的 switch(vofa_grp) 完全一致）
   const VOFA_GROUPS = [
     {
       id: 0,
@@ -387,6 +387,27 @@
       math: [],
       stateCh: null,
       umagCh: null
+    },
+    {
+      id: 10, key: "grp_10",name:"组10: 编码器诊断",shortName:"编码器诊断",
+      plots: [
+        {id:"plot_1",title:"测速对照 · 补偿前 / 候选",y_label:"RPM",height_weight:1},
+        {id:"plot_2",title:"机械角误差",y_label:"°",height_weight:1}
+      ],
+      channels: [
+        ["目标转速","spd_tgt","RPM",true,"plot_1",true,2],
+        ["原始机械角","angle","rad",false,"none",false,5],
+        ["修正机械角","angle_fit","rad",false,"none",false,5],
+        ["低通前转速","rpm_raw","RPM",false,"plot_1",false,2],
+        ["原始滤波转速","rpm","RPM",true,"plot_1",true,2],
+        ["修正转速","rpm_fit","RPM",true,"plot_1",true,2],
+        ["拟合角误差","err","°",true,"plot_2",true,4],
+        ["实测 Iq","Iq","A",false,"none",false,4],
+        ["测速补偿开关","fit_on","",false,"none",true,0],
+        ["控制模式","mode","",false,"none",true,0],
+        ["运行状态","state","",false,"none",true,0],
+        ["编码器原始码","enc_raw","cnt",false,"none",false,0]
+      ],math:[], stateCh:null,umagCh:null
     }
   ];
 
@@ -410,7 +431,7 @@
     { id: 0x20, symbol: "CMD_ID_TGT", name: "Id 目标电流 A (±1.5)", defVal: 0 },
     { id: 0x21, symbol: "CMD_IQ_TGT", name: "Iq 目标电流 A (±1.5)", defVal: 0.2 },
     { id: 0x30, symbol: "CMD_ENC_EN", name: "编码器使能 (0/1)", defVal: 1 },
-    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~9)", defVal: 3 },
+    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~10)", defVal: 3 },
     { id: 0x32, symbol: "CMD_SPD_EN", name: "速度外环开关 (0/1)", defVal: 1 },
     { id: 0x33, symbol: "CMD_ENC_WIN", name: "转速低通截止 fc Hz", defVal: 280 },
     { id: 0x34, symbol: "CMD_ANG_KP", name: "角度环 Kp (rpm/rad)", defVal: 100 },
@@ -904,7 +925,7 @@
     // Keep the current mapping until the backend commits the recording boundary.
     let switching = false;
     function canFollow(){
-      return window.SignalGroups?.auto() && /^grp_[0-9]$/.test(getProfile()?.operating_mode);
+      return window.SignalGroups?.auto() && /^grp_(?:[0-9]|10)$/.test(getProfile()?.operating_mode);
     }
     async function switchVofaGroup(grpIdx, sendToMcu, confirmedEpoch=null) {
       const previous = getProfile();
@@ -923,6 +944,7 @@
       try {
         await deps.beforeGroup?.();
         if(align && epoch!==confirmedEpoch) return false;
+        if(online&&grpIdx===10)await window.EncoderLab.verify(epoch);
         const grp = applyGroupToProfile(profile,grpIdx);
         if (previous.operating_mode !== grp.key) {
           // Persist the user's bindings separately for each wire mapping or local group.
