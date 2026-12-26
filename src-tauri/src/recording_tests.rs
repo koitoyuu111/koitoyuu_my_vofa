@@ -402,3 +402,21 @@ fn switch_back_resumes_group_without_mixing_samples_or_rewriting_disk() {
         assert!(e.store.read().unwrap().timestamps.is_empty());
     }
 }
+
+#[test]
+fn motor_snapshot_copies_raw_columns_and_excludes_previous_segments() {
+    let tmp=Temp::new();
+    let e=tmp.engine();
+    e.profile.write().unwrap().operating_mode="grp_3".into();
+    assert!(e.motor_snapshot().is_err());
+    e.ingest_live_frames(&vec![vec![1.0;12];5],Some(0.001));
+    e.change_buffer("grp_3","grp_9","nine".into());
+    e.change_buffer("grp_9","grp_3","three".into());
+    e.ingest_live_frames(&vec![(0..12).map(|i|i as f32).collect::<Vec<_>>();6],Some(0.001));
+    let data=e.motor_snapshot().unwrap();
+    assert_eq!(data.len(),8+56*6);
+    assert_eq!(&data[0..8],&[3,0,0,0,1,0,0,0]);
+    assert_eq!(&data[data.len()-4..],&11.0f32.to_le_bytes());
+    e.profile.write().unwrap().operating_mode="grp_2".into();
+    assert!(e.motor_snapshot().is_err());
+}

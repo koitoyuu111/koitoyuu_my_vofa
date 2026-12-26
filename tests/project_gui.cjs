@@ -65,6 +65,19 @@ async function main() {
     await page.waitForSelector('[data-group="grp_9"][aria-pressed=true]');
     await snap("comparison");
     await click('[data-group="grp_3"]');
+    await click("#wbMotorLab");
+    await click("#motorLab [data-buffer]");
+    await page.waitForFunction(()=>document.querySelector("#motorLab table")||document.querySelector(".ml-status").textContent!=="正在读取原始采样…");
+    console.log("buffer",await page.locator(".ml-status").textContent());
+    await page.waitForSelector("#motorLab table");
+    for(const [k,file] of process.argv.slice(4).entries()){
+      await page.setInputFiles("#motorLab input",file);
+      await page.waitForFunction(name=>document.querySelector(".ml-status").textContent.includes(name),path.basename(file),{timeout:15000});
+      await page.waitForSelector("#motorLab table");
+      console.log("PASS CSV",await page.locator(".ml-status").textContent());
+      await snap("motor-"+k);
+    }
+    await click("#motorLab [data-close]");
     await click('[data-group="grp_2"]');
     await page.waitForSelector(".wb-tile-current_trace .wb-trace");
     assert.ok(await page.locator('.wb-trace [data-action="arm"]').isDisabled());
@@ -96,6 +109,7 @@ async function main() {
     await page.waitForSelector(".tr-chart svg");
     assert.equal(await page.locator(".tr-chart rect").count(),192);
     assert.ok(await page.locator('.wb-trace [data-action="save"]').isEnabled());
+    assert.match(await page.locator(".tr-results").textContent(),/超调/);
     await snap("capture-demo");
     await click('.wb-trace [data-axis="1"]');
     assert.equal(await page.locator(".tr-chart rect").count(),192);

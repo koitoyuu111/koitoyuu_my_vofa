@@ -97,6 +97,13 @@ fn check_data_seq(state: State<'_, AppState>) -> Value {
 }
 
 #[tauri::command]
+async fn motor_snapshot(state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    let engine = Arc::clone(&state.engine);
+    tauri::async_runtime::spawn_blocking(move || engine.motor_snapshot())
+        .await.map_err(|e| e.to_string())?.map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
 async fn record_action(state: State<'_, AppState>, args: Value) -> Result<Value, String> {
     let engine = Arc::clone(&state.engine);
     tauri::async_runtime::spawn_blocking(move || engine.record_action(&args))
@@ -840,6 +847,7 @@ fn main() {
             get_bootstrap,
             get_viewport,
             record_action,
+            motor_snapshot,
             get_readout_at,
             check_data_seq,
             query_foc_status,

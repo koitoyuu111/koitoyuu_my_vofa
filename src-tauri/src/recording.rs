@@ -1046,6 +1046,29 @@ impl TelemetryEngine {
         )
     }
 
+    // Latest continuous segment only. Copy raw samples, never decimated screen traces.
+    pub fn motor_snapshot(&self) -> Result<Vec<u8>, String> {
+        let profile = self.profile.read().unwrap();
+        let group: u32 = match profile.operating_mode.as_str() {
+            "grp_3" => 3, "grp_9" => 9,
+            _ => return Err("请在速度环或齿槽对照组读取，或直接选择 CSV".into()),
+        };
+        let st = self.store.read().unwrap();
+        let n = st.timestamps.len();
+        let start = st.capture.first.max(n.saturating_sub(600_000));
+        if n <= start + 2 || st.columns.len() != 12 || st.columns.iter().any(|c| c.len()!=n) {
+            return Err("当前段没有完整的 12 路样本".into());
+        }
+        let mut data = Vec::with_capacity(8+(n-start)*56);
+        data.extend_from_slice(&group.to_le_bytes());
+        data.extend_from_slice(&((start>0) as u32).to_le_bytes());
+        for t in &st.timestamps[start..] { data.extend_from_slice(&t.to_le_bytes()); }
+        for col in &st.columns {
+            for v in &col[start..] { data.extend_from_slice(&v.to_le_bytes()); }
+        }
+        Ok(data)
+    }
+
     pub fn record_action(&self, args: &Value) -> Result<Value, String> {
         let action = args["action"].as_str().unwrap_or("status");
         let rec = &self.recorder;

@@ -94,3 +94,20 @@
 .wb-trace .dev-bad{color:var(--danger)}
 .cmd-board{font-size:11px;display:block;color:var(--text-secondary)}
 .cmd-board[data-pending=true]{color:var(--warn)}
+
+.wb-trace .tr-results{font:12px var(--code);color:var(--ok);white-space:pre-wrap;text-align:center}
+#motorLab{width:min(1050px,94vw);max-height:86vh;padding:0;margin:auto;background:var(--sheet);color:var(--ink);border:1px solid var(--border-strong);border-radius:9px;box-shadow:var(--shadow-modal)}
+#motorLab[open]{display:flex;flex-direction:column}
+#motorLab::backdrop{background:#19242866}
+#motorLab .ml-head{display:flex;align-items:center;gap:7px;padding:14px 18px;border-bottom:1px solid var(--border)}
+#motorLab strong{margin-right:auto;font-size:16px}
+#motorLab .ml-status{padding:9px 18px;background:var(--wash);font:12px var(--code);overflow-wrap:anywhere}
+#motorLab .ml-body{overflow:auto;padding:0 20px 20px;user-select:text}
+#motorLab h3{margin:21px 0 10px;font-size:14px;border-left:3px solid var(--mark);padding-left:9px}
+#motorLab p{font-size:12px;line-height:1.75;color:var(--text-secondary);margin:7px 0}
+#motorLab .ml-table{overflow:auto;max-height:34vh}
+#motorLab table{font:12px var(--code);width:100%;white-space:nowrap;border-collapse:collapse}
+#motorLab td,#motorLab th{text-align:right;padding:9px 8px;border-bottom:1px solid var(--border)}
+#motorLab th{position:sticky;top:0;background:var(--wash)}
+#motorLab td:first-child,#motorLab th:first-child{text-align:left;font-weight:bold;color:var(--ok)}
+#motorLab tbody tr:hover{background:var(--accent-subtle)}

@@ -23,6 +23,8 @@ window.createCurrentTrace=function(invoke,toast){
     const q=root.axis||0;
     if(root.shot!==z||root.plottedAxis!==q){
       get(".tr-chart").innerHTML=plot(z,q);
+      const m=window.MotorAnalysis.trace(z,q);
+      get(".tr-results").textContent=m?window.MotorAnalysis.summary(m):"该轴未检测到完整阶跃";
       root.shot=z;root.plottedAxis=q;
     }
   }
@@ -35,7 +37,7 @@ window.createCurrentTrace=function(invoke,toast){
     root.classList.add("wb-trace");
     root.innerHTML='<div class="tr-tools"><button class="btn" data-action="arm">等待阶跃</button><button class="btn btn-primary" data-action="read">读取捕获</button><button class="btn" data-action="save">导出 CSV</button><button class="btn" data-action="cancel" title="丢弃板端捕获，保留已读曲线">清空板端</button><span class="tr-note" role="status"></span></div>'+
       '<div class="tr-legend"><button class="btn" data-axis="0">Id</button><button class="btn" data-axis="1">Iq</button><span style="color:#c57c23">┄ 指令</span><span style="color:#558bd7">━ 参考</span><span style="color:#0caa8c">━ 实测</span><span class="tr-meta">20 kHz · 192 拍 · ms / A</span></div>'+
-      '<div class="tr-chart"><p>在已运行的有感电流模式点「等待阶跃」，手动改变 Id 或 Iq 目标后读取。<br>捕获本身不会启动电机。重新等待将替换板端记录。</p></div>';
+      '<div class="tr-chart"><p>在已运行的有感电流模式点「等待阶跃」，手动改变 Id 或 Iq 目标后读取。<br>捕获本身不会启动电机。重新等待将替换板端记录。</p></div><div class="tr-results" title="按指令幅度计算，误差为末段实测均值减指令"></div>';
     const select=q=>{
       root.axis=q;
       root.querySelectorAll("[data-axis]").forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.axis)===q));
