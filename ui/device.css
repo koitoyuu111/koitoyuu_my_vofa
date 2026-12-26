@@ -80,9 +80,17 @@
 @media(max-height:780px){#devJournal{gap:5px;padding:6px}#devJournal .dev-strip{padding:6px 12px}#devJournal .dev-data header{padding-block:5px}}
 
 .dev-head{flex-wrap:wrap}
-#devTrace{padding:14px 20px;display:grid;gap:12px;color:var(--text-secondary)}
-#devTrace .dev-strip{flex-wrap:wrap;padding:14px}
-#devTrace .dev-flash-card{display:block;padding:16px}
-#devTrace p{margin:4px 0;line-height:1.65}
-#trPlots svg{display:block;width:100%;max-height:32vh;min-height:165px}
-#trPlots text{fill:var(--text-primary);font:13px var(--code)}
+
+#wbStep[hidden]{display:none!important}
+.wb-tile .wb-tile-body.wb-trace{display:flex;flex-direction:column;gap:5px;overflow:auto;padding:7px 10px;color:var(--text-secondary);font-size:12px}
+.wb-trace .tr-tools,.wb-trace .tr-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none}
+.wb-trace button.btn{height:25px;padding:2px 7px;font-size:12px}
+.wb-trace [aria-pressed=true]{color:var(--reverse);background:var(--stamp)}
+.wb-trace .tr-note,.wb-trace .tr-meta{margin-left:auto;overflow-wrap:anywhere}
+.wb-trace .tr-chart{flex:1;min-height:120px;display:grid;place-items:center}
+.wb-trace .tr-chart p{text-align:center;line-height:1.8;color:var(--text-muted)}
+.wb-trace svg{width:100%;height:100%;min-height:120px;display:block}
+.wb-trace text{fill:var(--text-primary);font:14px var(--code)}
+.wb-trace .dev-bad{color:var(--danger)}
+.cmd-board{font-size:11px;display:block;color:var(--text-secondary)}
+.cmd-board[data-pending=true]{color:var(--warn)}

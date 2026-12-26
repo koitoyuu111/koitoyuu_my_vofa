@@ -9,7 +9,7 @@ use std::{
 
 const WRITABLE: usize = 31;
 const TOTAL: usize = 45;
-const VERSION: u32 = 30200;
+const VERSION: u32 = 30201;
 static SERIAL: AtomicU32 = AtomicU32::new(1);
 
 fn crc(words: impl Iterator<Item = u32>) -> u32 {
@@ -71,7 +71,7 @@ impl TelemetryEngine {
             while start.elapsed() < Duration::from_millis(550) {
                 if let Some((epoch, v)) = self.tuning_reply.lock().unwrap().take() {
                     if epoch == ep && v[0] == token && v[1] == 254 && v[2] == page {
-                        if !matches!(v[3], 30100 | VERSION) || v[6] != TOTAL as u32 {
+                        if !matches!(v[3], 30100 | 30200 | VERSION) || v[6] != TOTAL as u32 {
                             return Err("参数协议版本不匹配".into());
                         }
                         return Ok(v);
@@ -127,6 +127,14 @@ impl TelemetryEngine {
     pub fn current_trace(&self, ep: u64, action: &str) -> Result<Value, String> {
         let _guard = self.tuning_busy.try_lock().map_err(|_| "设备查询进行中")?;
         let before = self.trace_page(ep, 0)?;
+        if action == "switches" {
+            // 3.2.0 page 0 is live only until a capture is frozen.
+            let live = if before[4] == 3 {
+                self.trace_page(ep, 193).map_err(|_|"板端未返回实时开关。若使用 App 3.2.0，完成捕获后需升级至 3.2.1 才能独立回读。")?
+            } else { before };
+            if live[7]!=20000 || live[8]>3 || live[4]>4 {return Err("实时开关应答无效".into())}
+            return Ok(json!({"flags":live[8],"state":live[4]}));
+        }
         if matches!(action, "arm" | "cancel") {
             self.tune_send(ep, &[(0x76, if action == "arm" { 1.0 } else { 0.0 })])?;
         } else if !matches!(action, "status" | "read") {
@@ -227,7 +235,7 @@ impl TelemetryEngine {
             }
         }
         Ok(
-            json!({"version":if version==VERSION {"3.2.0"} else {"3.1.0"},"values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
+            json!({"version":match version {VERSION=>"3.2.1",30200=>"3.2.0",_=>"3.1.0"},"values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
         )
     }
 }

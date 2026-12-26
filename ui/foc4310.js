@@ -817,6 +817,11 @@
 
     let txSession=0;
     async function sendCmd(cmdId, value, label, quiet=false) {
+      if((cmdId===0x37||cmdId===0x45)&&deps.switchFeedback&&epoch!==null)
+        return deps.switchFeedback.setSwitch(cmdId,Number(value),()=>writeCommand(cmdId,value,label,true));
+      return writeCommand(cmdId,value,label,quiet);
+    }
+    async function writeCommand(cmdId,value,label,quiet) {
       if (cmdId === 0x31) return !VOFA_GROUPS[Number(value)]?.local && switchVofaGroup(Number(value),true);
       const numVal = Number(value);
       if (!Number.isFinite(numVal)) { showToast("请输入有效参数"); return false; }

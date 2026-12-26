@@ -370,3 +370,35 @@ fn journal_captures_hidden_channels_and_stops_at_segment_boundary() {
     e.segment_recording("new".into());
     assert!(e.fault_window(&args,&item).is_err());
 }
+
+#[test]
+fn switch_back_resumes_group_without_mixing_samples_or_rewriting_disk() {
+    for enabled in [true,false] {
+        let tmp=Temp::new();
+        let e=tmp.engine();
+        req(&e,json!({"action":"configure","enabled":enabled}));
+        e.ingest_live_frames(&[vec![1.0],vec![2.0]],Some(0.01));
+        e.change_buffer("grp_2","grp_9","nine".into());
+        e.ingest_live_frames(&[vec![42.0]],Some(0.01));
+        e.change_buffer("grp_9","grp_2","two".into());
+        e.ingest_live_frames(&[vec![3.0]],Some(0.01));
+        {
+            let s=e.store.read().unwrap();
+            assert_eq!(s.columns[0],vec![1.,2.,3.]);
+            assert_eq!(s.timestamps,vec![0.0,0.01,0.02]);
+        }
+        e.change_buffer("grp_2","grp_2","two".into());
+        assert_eq!(e.store.read().unwrap().timestamps.len(),3);
+        e.segment_recording("clear".into());
+        e.change_buffer("grp_2","grp_9","nine".into());
+        assert_eq!(e.store.read().unwrap().columns[0],vec![42.]);
+        e.change_buffer("grp_9","grp_2","two".into());
+        assert!(e.store.read().unwrap().timestamps.is_empty());
+        e.stop_streams();
+        let records=e.recorder.list();
+        assert_eq!(records.iter().map(|r|r.frames).sum::<usize>(),4);
+        e.store.write().unwrap().clear_waveforms();
+        e.change_buffer("grp_2","grp_9","nine".into());
+        assert!(e.store.read().unwrap().timestamps.is_empty());
+    }
+}

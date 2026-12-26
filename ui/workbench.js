@@ -119,7 +119,10 @@
   function createWorkbenchController(deps) {
     const { getProfile, onPersist, showToast, sendFocCmd, switchVofaGroup, exportAllCsv } = deps;
 
-    const cmdApi={send:sendFocCmd,toast:showToast,diag:deps.diagnostics,switchGroup:switchVofaGroup,session:deps.diagnostics.txSession};
+    // User input is a session draft, separate from the template's saved defaults.
+    const drafts=new Map(),scrollOffsets=new Map();
+    const draftKey=(id)=>JSON.stringify([currentGroup()?.key,activePageId,id]);
+    const cmdApi={drafts,feedback:deps.currentTrace,send:sendFocCmd,toast:showToast,diag:deps.diagnostics,switchGroup:switchVofaGroup,session:deps.diagnostics.txSession};
     let lastGroup=null, lastPageKey="";
     let activePageId = null;
     let lastViewport = null;
@@ -177,7 +180,7 @@
           r.mode!==[1,8,2,3,5,9][group.id];
       }
     }
-    function setupTuning(body) {
+    function setupTuning(body,tile) {
       const group=currentGroup();
       if (!group) return;
       body.classList.add("wb-board");
@@ -192,6 +195,9 @@
         const input=row.querySelector("input");
         Object.assign(input,{min,max,required:true,placeholder:min+" … "+max});
         input.setAttribute("aria-label",name);
+        const key=draftKey([tile.id,cmd]);
+        if(drafts.has(key))input.value=drafts.get(key);
+        input.oninput=()=>drafts.set(key,input.value);
         const b=row.querySelector("button");
         b.title="0x"+cmd.toString(16).toUpperCase();
         b.onclick=async()=>{
@@ -216,6 +222,18 @@
         prof.workbench_pages = createDefaultPages(prof);
       }
       const g=currentGroup();
+      const main=prof.workbench_pages[0];
+      if(g?.key==="grp_2"&&!main.traceInitialized){
+        main.traceInitialized=true;
+        if(!prof.workbench_pages.some(p=>p.tiles.some(t=>t.type==="current_trace"))){
+          // Use the lower pane in an unmodified layout. Preserve the voltage
+          // scope below it, and never move widgets in a user-designed layout.
+          const lower=main.tiles.find(t=>t.id==="t_plot_cur"&&t.type==="plot"&&t.x===0&&t.y===4&&t.w===8&&t.h===4);
+          if(lower&&main.tiles.length===5&&main.tiles.every(t=>t.y+t.h<=8)&&main.tiles.some(t=>t.id==="t_group_controls"))lower.y=8;
+          main.tiles.push({id:uid("t"),type:"current_trace",title:"20 kHz 阶跃捕获",w:8,h:4,
+            ...freeSlot(main,8,4),z:++topZ});
+        }
+      }
       if (g && lastGroup!==g.key) {
         lastGroup=g.key;
         activePageId=localStorage.getItem("flux3.activePage."+g.key);
@@ -460,6 +478,8 @@
           w: 4,
           h: 2,
         };
+      } else if(type==="current_trace"){
+        tile={...base,title:"20 kHz 阶跃捕获",w:8,h:4};
       } else if(type==="preset"){
         tile={...base,title:currentGroup().shortName+"参数",w:4,h:4};
       } else if (type==="hardware" || type==="tuning") {
@@ -666,6 +686,7 @@
       showContextMenu(e.clientX, e.clientY, [
         { label: "+ 自定义发送字节",action:()=>editCommand(null) },
         { label: "+ 从固件指令库添加",action:()=>editCommand(null,0x57) },
+        { label: "+ 20 kHz 阶跃捕获",action:()=>addTile("current_trace",gx,gy) },
         { label: "+ 当前组参数面板",action:()=>addTile("preset",gx,gy) },
         { label: "+ 4310 启动与外设", action: () => addTile("hardware",gx,gy) },
         { label: "+ 4310 分组调试", action: () => addTile("tuning",gx,gy) },
@@ -922,7 +943,7 @@
       }
       tile.members.forEach((spec,i)=>{
         const row=document.createElement("div");
-        commands.attach(row,spec,cmdApi,true);
+        commands.attach(row,spec,cmdApi,true,draftKey([tile.id,i]));
         row.oncontextmenu=e=>{
           e.preventDefault();e.stopPropagation();
           const change=fn=>()=>{fn();render();save();};
@@ -991,7 +1012,9 @@
         body.querySelector(".sc-tools").prepend(menu);
         el.querySelector(".wb-tile-hdr").remove();
       } else if (tile.type === "command") {
-        commands.attach(body,tile,cmdApi);
+        commands.attach(body,tile,cmdApi,false,draftKey(tile.id));
+      } else if(tile.type==="current_trace"){
+        deps.currentTrace.mount(body,tile);
       } else if (tile.type === "preset"||tile.type==="mode_bar") {
         buildGroup(tile,body);
       } else if (tile.type === "hardware") {
@@ -1005,7 +1028,7 @@
           if(window.confirm("已排除故障并确认可以解除急停锁存？将切回 IDLE，不启动电机。")) sendFocCmd(0x03,0,"IDLE");
         };
       } else if (tile.type === "tuning") {
-        setupTuning(body);
+        setupTuning(body,tile);
       } else if (tile.type === "value") {
         body.innerHTML = `<div class="wb-val-grid"></div>`;
       } else if (tile.type === "gauge") {
@@ -1077,8 +1100,10 @@
       if (!gridEl) return;
       const page = getActivePage();
       deps.scopeGroup.removePage("workbench");
-      const scroll=gridEl.dataset.page===page?.id?gridEl.scrollTop:0;
-      gridEl.dataset.page=page?.id||"";
+      if(gridEl.dataset.page)scrollOffsets.set(gridEl.dataset.page,gridEl.scrollTop);
+      gridEl.dataset.page=JSON.stringify([currentGroup()?.key,page?.id]);
+      const scroll=scrollOffsets.get(gridEl.dataset.page)||0;
+      document.getElementById("wbStep").hidden=currentGroup()?.key!=="grp_2";
       gridEl.innerHTML = "";
       if (!page) return;
       page.tiles.forEach((tile) => {
@@ -1133,6 +1158,11 @@
       };
       if(wbBwBtn)wbBwBtn.onclick=sendWbBw;
       if(wbBwInp)wbBwInp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();sendWbBw();}};
+      document.getElementById("wbStep").onclick=()=>{
+        const item=document.querySelector("#wbGridCanvas .wb-tile-current_trace");
+        if(item)item.scrollIntoView({block:"nearest",inline:"nearest"});
+        else addTile("current_trace");
+      };
       document.getElementById("wbCmdLibrary").onclick=()=>editCommand(null,0x57);
       document.getElementById("wbCustom").onclick=()=>editCommand(null);
       document.getElementById("wbHardware").onclick=openDiagnostics;

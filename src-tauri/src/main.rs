@@ -108,7 +108,16 @@ fn save_current_trace(rows:Vec<[f32;8]>,trigger:usize,flags:u32,bw:f32,kp:f32,ki
     if rows.len()!=192 || trigger>32 || flags>3 || ![bw,kp,ki].iter().chain(rows.iter().flatten()).all(|n|n.is_finite()) {
         return Err("捕获数据不完整".into());
     }
-    let Some(path)=pick_file_dialog("save".into(),Some("4310_current_20k.csv".into()),Some("csv".into())) else {return Ok(None)};
+    let delta = |axis:usize| rows[trigger][axis] - rows[trigger.saturating_sub(1)][axis];
+    let axis = if trigger==0 { "Current" } else {
+        match (delta(0)!=0.0,delta(1)!=0.0) {
+            (true,false)=>"Id",(false,true)=>"Iq",_=>"Current"
+        }
+    };
+    let flag = |bit:u32| if flags & bit != 0 {"ON"} else {"OFF"};
+    let ts=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let name=format!("4310_{axis}_{bw}Hz_Damping_{}_Cog_{}_20k_{ts}.csv",flag(2),flag(1));
+    let Some(path)=pick_file_dialog("save".into(),Some(name),Some("csv".into())) else {return Ok(None)};
     if !path.to_lowercase().ends_with(".csv"){return Err("请使用 .csv 后缀".into())}
     let mut csv=String::from("time_ms,Id_cmd_A,Iq_cmd_A,Id_ref_A,Iq_ref_A,Id_A,Iq_A,Ud_V,Uq_V,cog_en,damping_en,bw_Hz,Kp,KiTs\n");
     for (i,row) in rows.iter().enumerate(){

@@ -27,7 +27,7 @@
     9:"进入位置模式并停止，目标锚定到当前位置。",0x15:"按当前模式解释。V/F 按极对数换算电频率，速度、I/F 和无感使用转速。",
     0x30:"停机且标定空闲时切换。",0x31:"切换 12 路上报组，不改变电机控制模式。",0x32:"切换时清速度积分。",
     0x33:"有效截止频率 50～2000 Hz。",0x34:"0 关闭角度环。",0x35:"小于 1 表示禁用阈值。",
-    0x37:"手动齿槽补偿，1 需有效齿槽表与校准。全转速生效，10 ms 过渡，组 9 看实际值。",0x45:"仅停机设置。有感电流模式的参考平滑，上电默认关。",0x76:"已运行的有感电流模式下等待 Id 或 Iq 指令变化。设备 → 阶跃捕获可读回，0 丢弃当前记录。",
+    0x37:"手动齿槽补偿，1 需有效齿槽表与校准。全转速生效，10 ms 过渡，组 9 看实际值。",0x45:"仅停机设置。有感电流模式的参考平滑，上电默认关。",0x76:"已运行的有感电流模式下等待 Id 或 Iq 指令变化。电流组 → 阶跃捕获可读回，0 丢弃当前记录。",
     0x38:"需要停机、编码器与有效校准。电机会旋转并保存齿槽表。",0x39:"擦除齿槽数据并关闭补偿。",
     0x40:"同时清积分。",0x41:"发送的是离散增量 Ki × Ts，同时清积分。",0x42:"仅空闲或电流模式，停机后选择角度源。",
     0x5C:"编码器闭环恒速下触发，累计约 2 秒角度差。",0x44:"按带宽计算 Kp 和 Ki，清积分。",0x47:"修改后清速度积分。",
@@ -348,7 +348,7 @@
     if(!hex.includes("FF FE"))return;
     const id=bytes[2], c=lookup(id);
     if(bytes.length!==7||plan.parts[0]!==255||plan.parts[1]!==254||plan.parts[2]!==id||
-      !(c?.range||[0x32,0x37].includes(id))||caution.has(id)||id===0x57||plan.parts.length!==4||
+      !(c?.range||[0x32,0x37,0x45].includes(id))||caution.has(id)||id===0x57||plan.parts.length!==4||
       plan.parts[3].type!=="f32"||!plan.parts[3].le)
       throw Error("该控制帧仅支持手动发送，请保留确认流程");
   }
@@ -370,14 +370,16 @@
     return {push(item){pending=item;pump();},cancel};
   }
 
-  function attach(body,tile,api,compact=false) {
+  function attach(body,tile,api,compact=false,slot) {
     body.classList.add(compact?"cmd-row":"cmd-tile");
     let plan;
     try{plan=parse(tile.template);}catch(e){body.textContent=e.message;return;}
     const fields=document.createElement("div"), preview=document.createElement("div"), send=document.createElement("button");
     fields.className="cmd-fields";preview.className="cmd-preview";send.className="btn btn-primary cmd-send";
     send.textContent=tile.kind==="button"?tile.title:"发送";
-    inputs(fields,plan,tile.values);
+    const key=JSON.stringify([slot,tile.source,tile.template,tile.kind,tile.values,tile.min,tile.max,tile.angle]);
+    const draft=slot?api.drafts?.get(key):null;
+    inputs(fields,plan,draft?.values??tile.values);
     fields.hidden=tile.kind==="button";
     const c=lookup(tile.source);
     if(compact){
@@ -391,6 +393,11 @@
     body.append(fields);
     const input=fields.querySelector("input");
     let pick,angle,dirty=false,gesture,idleTimer;
+    let edited=!!draft;
+    function remember(){
+      edited=true;
+      if(slot)api.drafts?.set(key,{values:valuesOf(fields),unit:angle?.value});
+    }
     const session=()=>api.session?.()??true;
     const live=item=>body.isConnected&&body.getClientRects().length>0&&!document.hidden&&session()===item.session;
     const stream=rateSender(tile.hz,({bytes})=>deliver(bytes,true),live);
@@ -431,6 +438,7 @@
       pick.onkeydown=()=>{gesture=session();};
       pick.oninput=()=>{
         input.value=pick.type==="range"?pick.value:(pick.checked?tile.max:tile.min);
+        remember();
         const bytes=refresh();
         dirty=!!bytes;
         gesture??=session();
@@ -451,10 +459,10 @@
     if(tile.angle&&input&&tile.kind==="number"&&tile.template===lookup(0x57).template){
       angle=document.createElement("select");
       angle.setAttribute("aria-label","角度单位");angle.innerHTML="<option>°</option><option>rad</option>";
-      let last="°";
+      let last=draft?.unit||"°";angle.value=last;
       angle.onchange=()=>{
         if(Number.isFinite(input.valueAsNumber))input.value=String(Number((input.valueAsNumber*(last==="°"?Math.PI/180:180/Math.PI)).toPrecision(12)));
-        last=angle.value;refresh();
+        last=angle.value;remember();refresh();
       };
       fields.append(angle);
     }else if(tile.unit&&tile.kind==="number"){
@@ -475,6 +483,7 @@
         if(v===n.valueAsNumber||!Number.isFinite(v))return;
         n.value=String(v);
         if(pick)pick.value=n.value;
+        remember();
         const bytes=refresh();
         if(tile.spin&&bytes)deliver(bytes,true);
       }
@@ -490,12 +499,33 @@
         b.onclick=()=>bump(sign);wrap.append(b);
       }
     }
-    fields.oninput=refresh;
+    fields.oninput=()=>{remember();refresh();};
     send.onclick=()=>{cancel();const b=refresh();if(b)deliver(b);};
     if(tile.color)send.style.borderLeft="5px solid "+tile.color;
     if(!compact&&tile.h<=1.25)body.classList.add("cmd-short");
     if(tile.kind==="button")send.classList.add("cmd-fixed");
     body.append(preview,send);refresh();
+    if(tile.kind==="toggle"&&[0x37,0x45].includes(tile.source)&&tile.template===c?.template&&
+        tile.min===0&&tile.max===1&&api.feedback){
+      const badge=document.createElement("small");
+      badge.className="cmd-board";
+      if(compact)body.firstElementChild.append(badge);else body.prepend(badge);
+      body.dataset.boardSwitch=String(tile.source);
+      body.finishSwitch=()=>{edited=false;api.drafts?.delete(key);};
+      body.updateSwitch=(flags,pending)=>{
+        const val=flags==null?null:((flags>>(tile.source===0x45?1:0))&1);
+        const waiting=pending===tile.source;
+        if(val!==null&&!edited){
+          input.value=String(val);pick.checked=!!val;
+        }
+        badge.textContent=waiting?"确认中…":val==null?"板端未知":"板端"+(val?"开":"关")+(edited&&Number(input.value)!==val?" · 待发送":"");
+        badge.dataset.pending=String(waiting||edited);
+        refresh();pick.disabled=pending!=null;
+        if(pending!=null)send.disabled=true;
+      };
+      body.updateSwitch(...api.feedback.values());
+      fields.addEventListener("input",()=>body.updateSwitch(...api.feedback.values()));
+    }
     if(tile.drag==="rate"||tile.drag==="release"||tile.drag==="idle"||tile.spin||tile.immediate){
       const mode=document.createElement("small");mode.className="cmd-auto";
       mode.textContent=[tile.drag==="rate"?tile.hz+" Hz":tile.drag==="release"?"松手发送":tile.drag==="idle"?"停 "+tile.idle+" ms":"",tile.spin?"▲▼ 即发":"",tile.immediate?"切换即发":""].filter(Boolean).join(" · ");
@@ -506,7 +536,7 @@
   const panels=[
     [[0x10,"电频率","Hz"],[0x11,"升频斜率","Hz/s"],[0x12,"对齐电流","A"],[0x13,"补偿电压","V"],[0x14,"V/F 斜率","V/Hz"],[0x15,"目标转速","RPM"],[0x44,"电流带宽","Hz"]],
     [[0x64,"目标转速","RPM"],[0x68,"强拖 Iq","A"],[0x69,"升频斜率","RPM/s"],[0x12,"对齐电流","A"],[0x44,"电流带宽","Hz"],[0x67,"切入 SMO"],[0x65,"退出强拖"]],
-    [[0x20,"Id 目标","A"],[0x21,"Iq 目标","A"],[0x44,"电流带宽","Hz"],[0x40,"电流 Kp","V/A"],[0x41,"Ki × Ts","V/A"],[0x42,"角度源"],[0x43,"清积分"],[0x45,"参考阻尼"],[0x76,"等待阶跃"]],
+    [[0x20,"Id 目标","A"],[0x21,"Iq 目标","A"],[0x44,"电流带宽","Hz"],[0x40,"电流 Kp","V/A"],[0x41,"Ki × Ts","V/A"],[0x42,"角度源"],[0x43,"清积分"],[0x45,"参考阻尼"]],
     [[0x15,"目标转速","RPM"],[0x46,"速度 Kp","A/rpm"],[0x47,"速度 Ki","A/(rpm·s)"],[0x33,"测速低通","Hz"],[0x44,"电流带宽","Hz"],[0x32,"速度外环"],[0x36,"角度环限幅","RPM"],[0x37,"齿槽补偿"]],
     [[0x57,"目标机械角","°"],[0x59,"位置 Kp","rpm/rad"],[0x5A,"位置限速","RPM"],[0x44,"电流带宽","Hz"],[0x58,"控制模式"],[0x34,"角度环 Kp","rpm/rad"],[0x35,"启用阈值","RPM"]],
     [[0x64,"目标转速","RPM"],[0x6A,"PLL Kp"],[0x6B,"PLL Ki"],[0x44,"电流带宽","Hz"],[0x6C,"自动切换"],[0x5B,"观测器"],[0x67,"切入闭环"]],

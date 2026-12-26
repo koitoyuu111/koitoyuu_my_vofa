@@ -349,13 +349,13 @@
       this.pins=[];
       for(const [chart] of this.charts) chart.pins=[];
     }
-    clearAllTraces() {
+    clearAllTraces(keepGroups=false) {
       const hadProbes=this.pins?.length || this.cursorEnabled;
       this.clearPins();
       if(hadProbes){
         this.cursorEnabled=false;
         this.cursorT1=this.cursorT2=0;
-        this.api.cursor(0,0,false,true);
+        if(!keepGroups)this.api.cursor(0,0,false,true);
       }
       this.epoch++;
       this.lastOverview = 0;
@@ -370,7 +370,7 @@
         c.setData({traces:[],view_t_min:0,view_t_max:1,full_t_min:0,full_t_max:1,
           cursor_enabled:false,cursor_t1:0,cursor_t2:0});
       }
-      this.api.reset();
+      this.api.reset(keepGroups);
     }
   }
   window.ScopeGroup = ScopeGroup;

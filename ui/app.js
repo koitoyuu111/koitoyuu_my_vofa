@@ -97,7 +97,7 @@
   const scopeGroup = new ScopeGroup({
     invoke, profile:()=>state.profile, page:()=>state.activePage, range:navigate,
     save:saveDisplay, overlay:()=>lab.overlay(),onMask:()=>refreshSignals(true),
-    reset:()=>{state.lastViewport = null; lab.reset();},
+    reset:keepGroups=>{if(!keepGroups)groupView.clear();state.lastViewport = null; lab.reset();},
     cursor(t1,t2,enabled,commit) {
       updateCursorReadoutText(t1,t2,enabled);
       document.getElementById("btnCursors").classList.toggle("is-active",enabled);
@@ -174,11 +174,14 @@
     getCursorRange: () => [scopeGroup.cursorT1, scopeGroup.cursorT2],
   });
 
+  const currentTrace=window.createCurrentTrace(invoke,showToast);
+  const groupView=new Map();
   const foc4310Ctrl = window.Foc4310.createController({
     invoke,
     showToast,
     getProfile: () => state.profile,
-    onHardware:report=>{workbenchCtrl.updateHardware(report);device?.hardware(report);},
+    switchFeedback:currentTrace,
+    onHardware:report=>{currentTrace.hardware(report);workbenchCtrl.updateHardware(report);device?.hardware(report);},
     onSent: (tag,val) => lab.mark(tag + " = " + val),
     isLive:()=>(state.isStreaming && /^(串口|UDP|TCP)/.test(state.lastViewport?.source_label || "")),
     beforeGroup:async()=>{
@@ -186,11 +189,21 @@
       state.viewResetToken++;
     },
     afterGroup:async profile=>{
-      scopeGroup.clearAllTraces();
+      const old=state.profile.operating_mode;
+      groupView.set(old,{follow:state.followEnabled,range:state.customViewRange,span:state.followSpanSec,
+        pins:scopeGroup.pins||[],ranges:new Map(scopeGroup.ranges)});
+      const view=groupView.get(profile.operating_mode);
+      scopeGroup.clearAllTraces(true);
+      scopeGroup.pins=view?.pins||[];
+      scopeGroup.ranges=view?.ranges||new Map();
+      state.followEnabled=view?.follow??true;
+      state.followSpanSec=view?.span??state.followSpanSec;
+      state.customViewRange=view?.range??null;
       state.profile = profile;
       rebuildScopePlotPanes();
       syncAllConfigViews();
-      return navigate(null,null,"live");
+      syncTimebaseFollowUI();
+      return requestViewportUpdate(true);
     },
     onProfileChanged: (rebuildPanes) => persistProfile(rebuildPanes),
   });
@@ -201,7 +214,7 @@
     getProfile: () => state.profile,
     onPersist: (rebuildPanes) => persistProfile(rebuildPanes),
     showToast,
-    diagnostics:foc4310Ctrl,
+    diagnostics:foc4310Ctrl, currentTrace,
     sendFocCmd: (...args) => foc4310Ctrl.sendCmd(...args),
     switchVofaGroup: (grpIdx, sendToMcu) => foc4310Ctrl.switchVofaGroup(grpIdx, sendToMcu),
     exportAllCsv: async () => {
@@ -2359,6 +2372,7 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
         const chk = await invoke("check_data_seq");
         const linkChanged = state.isStreaming !== chk.is_streaming;
         state.isStreaming = chk.is_streaming;
+        currentTrace.link(chk.is_streaming ? chk.foc_serial?.[0]??null : null);
         device?.link(chk.is_streaming,chk.foc_serial?.[0]??null,chk.recorder);
         foc4310Ctrl.updateLink(chk.is_streaming ? chk.foc_serial : null,chk.foc_activity);
         state.paused = chk.paused;

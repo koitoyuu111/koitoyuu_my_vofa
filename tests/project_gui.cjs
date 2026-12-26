@@ -65,27 +65,56 @@ async function main() {
     await page.waitForSelector('[data-group="grp_9"][aria-pressed=true]');
     await snap("comparison");
     await click('[data-group="grp_3"]');
+    await click('[data-group="grp_2"]');
+    await page.waitForSelector(".wb-tile-current_trace .wb-trace");
+    assert.ok(await page.locator('.wb-trace [data-action="arm"]').isDisabled());
+    const idSel='.cmd-row[data-cid="32"] input[data-key="value"]';
+    await page.fill(idSel,"0.32");
     await click('[data-page="device"].rail-btn');
-    await click('[data-devtab="trace"]');
-    assert.ok(await page.locator("#trArm").isDisabled());
+    assert.equal(await page.locator('[data-devtab="trace"]').count(),0);
+    await click('[data-page="workbench"].rail-btn');
+    await click('[data-group="grp_3"]');
+    await click('[data-group="grp_2"]');
+    assert.equal(Number(await page.inputValue(idSel)),0.32);
+    await snap("current");
     await page.evaluate(()=>{
       const rows=Array.from({length:192},(_,i)=>{
         const r=i<32?0:0.5, d=Math.max(0,i-32);
         return [r,0,r*(1-Math.exp(-d/3)),0,r*(1-Math.exp(-d/4)*Math.cos(d/2)),.01*Math.sin(i/4),2.6,0];
       });
       const trace=window.createCurrentTrace(async(cmd,x)=>{
+        if(cmd==="current_trace"&&x.action==="switches")return {flags:0};
         if(cmd!=="current_trace"||x.action!=="read")throw Error("unexpected request");
         return {state:3,id:7,trigger:32,hz:20000,flags:2,bw:1000,kp:13.069,ki:1.643,rows};
-      });
+      },()=>{});
+      window.mockTrace=trace;
       trace.link(123);
+      const old=document.querySelector(".wb-trace"),body=old.cloneNode(false);
+      old.replaceWith(body);trace.mount(body,{});
     });
-    await click("#trRead");
-    await page.waitForSelector("#trPlots svg");
-    assert.equal(await page.locator("#trPlots svg").count(),2);
-    assert.equal(await page.locator("#trPlots rect").count(),384);
-    assert.ok(await page.locator("#trSave").isEnabled());
+    await click('.wb-trace [data-action="read"]');
+    await page.waitForSelector(".tr-chart svg");
+    assert.equal(await page.locator(".tr-chart rect").count(),192);
+    assert.ok(await page.locator('.wb-trace [data-action="save"]').isEnabled());
     await snap("capture-demo");
-    await click('[data-page="workbench"].rail-btn');
+    await click('.wb-trace [data-axis="1"]');
+    assert.equal(await page.locator(".tr-chart rect").count(),192);
+    assert.deepEqual(await page.evaluate(async()=>{
+      const el=document.querySelector('[data-board-switch="69"]');
+      const pick=el.querySelector('input[type="checkbox"]');
+      pick.click();
+      const ok=await window.mockTrace.setSwitch(69,1,async()=>true);
+      return [ok,pick.checked,el.querySelector(".cmd-board").textContent];
+    }),[false,false,"板端关"]);
+    await click('[data-group="grp_3"]');
+    await click('[data-group="grp_2"]');
+    await page.evaluate(()=>{
+      const old=document.querySelector(".wb-trace"),body=old.cloneNode(false);
+      old.replaceWith(body);window.mockTrace.mount(body,{});
+    });
+    assert.equal(await page.locator(".tr-chart rect").count(),192);
+    await click('[data-group="grp_3"]');
+    console.log("PASS current group, retained draft and step, rejected damping rollback");
     const project=path.join(scratch,"速度环试验.kscope");
     // Only emulate the native file chooser. Use the production project module and Rust command layer.
     const linkFile=async()=>page.evaluate(async filename=>{

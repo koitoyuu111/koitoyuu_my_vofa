@@ -104,7 +104,7 @@
         ids.add(pg.id);pages++;
         const seen=new Set();
         for(const t of pg.tiles){
-          requireOk(checkId(t?.id)&&!seen.has(t.id)&&["plot","value","command","gauge","preset","mode_bar","hardware","tuning","terminal","button","slider"].includes(t.type),"控件编号或类型无效");
+          requireOk(checkId(t?.id)&&!seen.has(t.id)&&["plot","value","command","gauge","preset","mode_bar","hardware","tuning","current_trace","terminal","button","slider"].includes(t.type),"控件编号或类型无效");
           requireOk([t.x,t.y,t.w,t.h].every(Number.isFinite)&&t.w>0&&t.h>0&&t.w<=12.01&&t.h<=8.01&&Math.abs(t.y)<50000,"控件尺寸无效");
           if(t.channels!=null)requireOk(Array.isArray(t.channels)&&t.channels.every(checkId),"控件通道无效");
           if(t.type==="gauge"&&t.kind==="hist")requireOk(Number.isInteger(t.bins)&&t.bins>=3&&t.bins<=100,"直方图区间无效");

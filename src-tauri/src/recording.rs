@@ -433,6 +433,8 @@ fn new_header(st: &InnerStore, prof: &StudioProfile, temporary: bool) -> Header 
 
 #[derive(Default)]
 pub(super) struct Capture {
+    pub(super) first: usize, // historical prefix, never write twice
+
     id: String,
     loaded: String,
     label: String,
@@ -442,6 +444,26 @@ pub(super) struct Capture {
     profile: Option<Box<StudioProfile>>,
     unsaved: bool,
 }
+// Only raw data moves between live groups. The disk writer starts a new
+// segment on return and math series are rebuilt for the current expressions.
+pub(super) struct GroupBuffer {
+    key:String,
+    t:Vec<f64>,
+    y:Vec<Vec<f32>>,
+    peaks:Vec<f32>,
+    mins:Vec<f32>,
+    markers:Vec<BookmarkEvent>,
+    envelope:super::envelope::Index,
+    received:u64,
+    rejected:u64,
+    cursor:(bool,f64,f64),
+}
+impl GroupBuffer {
+    fn allocated(&self)->usize {
+        8*self.t.capacity()+4*self.y.iter().map(Vec::capacity).sum::<usize>()
+    }
+}
+
 struct Wave {
     head: Header,
     markers: Vec<BookmarkEvent>,
@@ -701,14 +723,19 @@ impl Recorder {
         let max = DEFAULT_MAX_FRAMES.min(SEGMENT_BYTES / width).max(1);
         // Commands may be marked immediately after a group change, before
         // the first sample arrives and before the recording has an ID.
-        let mut marks = if start == 0 { 0 } else { mark_start };
+        let mut marks = if start == 0 { 0 } else if start == st.capture.first {
+            st.bookmarks.partition_point(|m| m.time_s < st.timestamps[start-1])
+        } else { mark_start };
         while start < st.timestamps.len() {
             let header = if st.capture.id.is_empty()
                 || st.capture.generation != gen
                 || st.capture.frames >= max
                 || st.capture.channels != n
             {
-                let head = Box::new(new_header(st, profile, false));
+                let mut head = Box::new(new_header(st, profile, false));
+                head.info.t_min = st.timestamps[start];
+                head.info.frames = st.timestamps.len()-start;
+                head.info.bytes = (head.info.frames*width) as u64;
                 st.capture.id = head.info.id.clone();
                 st.capture.generation = gen;
                 st.capture.frames = 0;
@@ -761,11 +788,17 @@ impl Recorder {
         if !st.capture.unsaved && self.status.lock().unwrap().error.is_empty() {
             return;
         }
+        let first=st.capture.first;
+        if first>=st.timestamps.len() {return;}
+        let mut head=new_header(st,prof,true);
+        head.info.frames-=first;
+        head.info.t_min=st.timestamps[first];
+        head.info.bytes=(head.info.frames*(8+4*st.columns.len())) as u64;
         let wave = Wave {
-            head: new_header(st, prof, true),
-            markers: std::mem::take(&mut st.bookmarks),
-            t: std::mem::take(&mut st.timestamps),
-            y: std::mem::take(&mut st.columns),
+            head,
+            markers: st.bookmarks.iter().filter(|m|m.time_s>=st.timestamps[first]).cloned().collect(),
+            t: st.timestamps[first..].to_vec(),
+            y: st.columns.iter().map(|col|col[first..].to_vec()).collect(),
         };
         let mut ram = self.ram.lock().unwrap();
         ram.push_front(Arc::new(wave));
@@ -803,8 +836,43 @@ impl TelemetryEngine {
     pub(super) fn segment_recording(&self, label: String) {
         let mut st = self.store.write().unwrap();
         self.recorder.preserve(&mut st);
-        st.clear_waveforms();
+        st.clear_active();
         st.capture.label = label;
+        self.bump_data_seq();
+    }
+
+    fn change_buffer(&self, old:&str, new:&str, label:String) {
+        use std::mem::take;
+        if old==new {return;}
+        let mut st=self.store.write().unwrap();
+        let next=st.inactive.iter().position(|x|x.key==new).and_then(|i|st.inactive.remove(i));
+        if !st.timestamps.is_empty() && st.capture.loaded.is_empty() {
+            self.recorder.preserve(&mut st);
+            let previous=GroupBuffer {
+                key:old.to_string(), t:take(&mut st.timestamps),y:take(&mut st.columns),
+                peaks:take(&mut st.col_peaks),mins:take(&mut st.col_mins),
+                markers:take(&mut st.bookmarks),envelope:take(&mut st.envelope),
+                received:st.total_received,rejected:st.spike_rejected,
+                cursor:(st.cursor_enabled,st.cursor_t1,st.cursor_t2),
+            };
+            st.inactive.push_front(previous);
+            while st.inactive.len()>32 || st.inactive.iter().map(GroupBuffer::allocated).sum::<usize>()>512*1024*1024 {
+                st.inactive.pop_back();
+            }
+        }
+        st.clear_active();
+        st.capture.label=label;
+        if let Some(x)=next {
+            st.timestamps=x.t; st.columns=x.y; st.col_peaks=x.peaks; st.col_mins=x.mins;
+            st.envelope=x.envelope; st.total_received=x.received; st.spike_rejected=x.rejected;
+            st.bookmarks=x.markers;
+            (st.cursor_enabled,st.cursor_t1,st.cursor_t2)=x.cursor;
+            st.capture.first=st.timestamps.len();
+            // Per-group time counts sampling only; distinguish breaks in the plot.
+            let last=*st.timestamps.last().unwrap();
+            st.stream_t0=Instant::now().checked_sub(Duration::from_secs_f64(last));
+            st.bookmarks.push(BookmarkEvent{time_s:last,kind:"user".into(),text:"切回本组 · 恢复采集".into()});
+        }
         self.bump_data_seq();
     }
 
@@ -825,7 +893,8 @@ impl TelemetryEngine {
         profile.status_decode.initialized = true;
         profile.sync_channels_with_status_decode();
         let mut current = self.profile.write().unwrap();
-        self.send_foc_cmd(0x31, group as f32)?;
+        self.write_foc_cmd(0x31, group as f32)?;
+        self.change_buffer(&current.operating_mode,&profile.operating_mode,format!("VOFA {group}"));
         *current = profile;
         self.bump_math_seq();
         self.bump_data_seq();
@@ -996,7 +1065,7 @@ impl TelemetryEngine {
                 profile.sync_channels_with_status_decode();
                 let mut current = self.profile.write().unwrap();
                 profile.save(None).map_err(err)?;
-                self.segment_recording(profile.operating_mode.clone());
+                self.change_buffer(&current.operating_mode,&profile.operating_mode,profile.operating_mode.clone());
                 *current = profile;
                 self.bump_math_seq();
                 Ok(json!({"profile": &*current}))

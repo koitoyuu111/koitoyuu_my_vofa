@@ -561,6 +561,7 @@ enum ActiveTx {
 
 pub struct InnerStore {
     capture: recording::Capture,
+    inactive: std::collections::VecDeque<recording::GroupBuffer>,
     envelope: envelope::Index,
     math_envelope: envelope::Index,
     pub timestamps: Vec<f64>,
@@ -599,6 +600,7 @@ impl InnerStore {
     fn new(nominal_hz: f64) -> Self {
         let mut s = Self {
             capture: Default::default(),
+            inactive: Default::default(),
             envelope: Default::default(),
             math_envelope: Default::default(),
             timestamps: Vec::with_capacity(65536),
@@ -653,6 +655,11 @@ impl InnerStore {
     }
 
     pub fn clear_waveforms(&mut self) {
+        self.inactive.clear();
+        self.clear_active();
+    }
+
+    fn clear_active(&mut self) {
         self.segment_seq = self.segment_seq.wrapping_add(1);
         self.cursor_enabled = false;
         self.capture = Default::default();
@@ -698,6 +705,7 @@ impl InnerStore {
             let drop_n = (self.timestamps.len() - self.max_frames) / stride * stride;
             self.envelope.discard(drop_n);
             self.math_envelope.discard(drop_n);
+            self.capture.first = self.capture.first.saturating_sub(drop_n);
             self.timestamps.drain(0..drop_n);
             if let Some(&t0) = self.timestamps.first() {
                 self.bookmarks.retain(|m| m.time_s >= t0);
@@ -1260,6 +1268,14 @@ impl TelemetryEngine {
 
     /// koitoyuu 4310 FOC 7-byte binary frame: [0xFF, 0xFE, cmd_id, float32_le(4 bytes)]
     pub fn send_foc_cmd(&self, cmd_id: u8, value: f32) -> Result<[u8; 7], String> {
+        let frame = self.write_foc_cmd(cmd_id,value)?;
+        if cmd_id == 0x31 && (0.0..=9.0).contains(&value) && value.fract() == 0.0 {
+            self.segment_recording(format!("VOFA {}", value as u8));
+        }
+        Ok(frame)
+    }
+
+    fn write_foc_cmd(&self, cmd_id:u8,value:f32) -> Result<[u8;7],String> {
         let vb = value.to_le_bytes();
         let frame: [u8; 7] = [0xFF, 0xFE, cmd_id, vb[0], vb[1], vb[2], vb[3]];
         let hex_str = frame
@@ -1269,9 +1285,6 @@ impl TelemetryEngine {
             .join(" ");
         let lbl = format!("[FOC TX] cmd=0x{:02X} val={:.4} | {}", cmd_id, value, hex_str);
         self.send_raw_bytes(&frame, Some(&lbl))?;
-        if cmd_id == 0x31 && (0.0..=9.0).contains(&value) && value.fract() == 0.0 {
-            self.segment_recording(format!("VOFA {}", value as u8));
-        }
         Ok(frame)
     }
 

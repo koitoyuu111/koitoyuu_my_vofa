@@ -26,7 +26,6 @@ window.createDevice=function({invoke,listen,switchPage,cancelReconnect,ports,que
     return new Promise(resolve=>{d.onclose=()=>resolve(d.returnValue==="yes");});
   }
   function tab(next){
-    $("devTrace").hidden=next!=="trace";
     $("devJournal").hidden=next!=="journal";
     $("devParams").hidden=next!=="params";$("devFlash").hidden=next!=="flash";
     all("[data-devtab]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.devtab===next));
@@ -245,11 +244,9 @@ window.createDevice=function({invoke,listen,switchPage,cancelReconnect,ports,que
     }
   });
   $("devSnapshot").onclick=()=>{tab("journal");$("jrParams").click();$("jrName").focus();};
-  const trace=window.createCurrentTrace(invoke);
   method("dap");fillPorts(ports);render();
   return {hardware:journal.hardware,link(active,ep,recorder){
     journal.link(ep,recorder);
-    trace.link(ep);
     if(active===streaming && ep===epoch)return;
     streaming=active;flashUpdate();
     if(ep!==epoch){epoch=ep;board=null;render();msg(ep==null?"连接已断开，板端读数已清除。":"串口已连接，请点击「读取版本与参数」。");}
