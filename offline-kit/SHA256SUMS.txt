@@ -1,2 +1,0 @@
-50660be92bc8a4ccef300a8c998b842b5cba2676aa38609a91e15b4138d3b791  Koitoyuu-Scope-3.0.0-source.zip
-3552aae320453c13b0eb1b2be943dc2ce83413d597be8100ff0cd96f9d462d14  Koitoyuu-Scope-3.0.0-full-source-win64-gnu.zip
