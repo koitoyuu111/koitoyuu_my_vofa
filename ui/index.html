@@ -111,7 +111,7 @@
       </div>
       <div class="tb-group ko-mode">
         <span class="tb-label">上报组</span>
-        <select id="selMode" style="width:136px" title="切换 koitoyuu 4310 固件 9 组 VOFA 通道（自动发送 0x31 并切换12通道映射）">
+        <select id="selMode" style="width:136px" title="切换 koitoyuu 4310 固件 10 组 VOFA 通道（自动发送 0x31 并切换12通道映射）">
           <option value="grp_0">组0: V/F 开环</option>
           <option value="grp_1">组1: I/F 强拖</option>
           <option value="grp_2">组2: 电流环整定</option>
@@ -266,10 +266,27 @@
           <header class="dev-head">
             <div><small>KOITOYUU &nbsp; / &nbsp; 4310</small><h2>设备管理</h2></div>
             <button class="btn" data-devtab="params" aria-pressed="true">算法参数</button>
+            <button class="btn" data-devtab="trace" aria-pressed="false">阶跃捕获</button>
             <button class="btn" data-devtab="journal" aria-pressed="false">实验档案</button>
             <button class="btn" data-devtab="flash" aria-pressed="false">固件烧录</button>
             <span id="devLink">未连接 JustFloat 串口</span><button class="btn" id="devConn">连接设置</button>
           </header>
+          <section id="devTrace" hidden>
+            <div class="dev-strip">
+              <div><small>MCU · 20 kHz</small><strong>电流阶跃</strong></div>
+              <button class="btn" id="trArm">等待下一阶跃</button>
+              <button class="btn btn-primary" id="trRead">读取捕获</button>
+              <button class="btn" id="trCancel">取消并清空板端</button>
+              <button class="btn" id="trSave" disabled>导出 CSV</button>
+            </div>
+            <p id="trNote" role="status">需要 App 3.2 和 USB JustFloat。捕获不会启动电机或改变目标。</p>
+            <article class="dev-flash-card">
+              <p id="trMeta">仅在有感电流模式运行时等待。目标改变后，在这里读取。重新等待会替换板端缓存。</p>
+              <p><span style="color:#d38428">┄ 原指令</span>　<span style="color:#558bd7">━ PI 参考</span>　<span style="color:#0caa8c">━ 实测</span>　·　横轴 ms，纵轴 A</p>
+              <div id="trPlots"></div>
+            </article>
+            <p>在工作台组 2 设置参考阻尼（仅停机）。开关只对有感电流模式有效。组 9 可核对齿槽补偿和阻尼状态。</p>
+          </section>
           <div id="devParams">
             <div class="dev-strip">
               <div><small>固件版本</small><strong id="devVersion">未读取</strong></div>
@@ -286,7 +303,7 @@
                 <div class="dev-table"><table><thead><tr><th>参数</th><th>板端读数</th><th>拟修改值</th><th>单位</th><th>允许范围</th></tr></thead><tbody id="devRows"></tbody></table></div>
               </section>
             </div>
-            <footer><span id="devMsg" role="status">连接 App 3.1.0 后读取。修改先应用到 RAM，断电后恢复已保存的值。</span>
+            <footer><span id="devMsg" role="status">连接 App 3.1 或 3.2 后读取。修改先应用到 RAM，断电后恢复已保存的值。</span>
               <button class="btn" id="devReset" disabled>撤销编辑</button><button class="btn btn-primary" id="devApply" disabled>应用到 RAM</button>
               <button class="btn btn-danger-outline" id="devSave" disabled>永久写入 Flash</button>
             </footer>
@@ -1280,7 +1297,7 @@
               <div class="panel-card-hdr">
                 <span class="panel-card-title" id="lblMcpCenterTitle">AI / MCP 原生直连配置</span>
                 <div style="display:flex;align-items:center;gap:8px">
-                  <span class="status-pill mono" id="lblMcpBadge" style="padding:2px 8px">未启动</span>
+                  <span class="status-pill mono" id="lblMcpBadge" style="padding:2px 8px">127.0.0.1:18580 在线</span>
                   <button class="btn btn-primary" id="btnCopyAiPrompt" style="height:24px;padding:0 10px">
                     <svg class="svg-ic" style="width:12px;height:12px"><use href="#ic-copy"/></svg>
                     <span>复制安装指令</span>
@@ -1289,7 +1306,7 @@
               </div>
               <div style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;flex:1;min-height:0">
                 <div style="font-size:12.5px;line-height:1.5;color:var(--text-secondary)">
-                  默认不启动 HTTP 服务。仅在信任本机客户端时使用 --mcp-http 启动桌面端。独立标准输入输出模式使用 --mcp。
+                  单文件内置 MCP 服务（零外部依赖）。复制下方指令发给 Claude Code、Cursor、Antigravity 或 Codex 即可自动连接：
                 </div>
                 <textarea class="prompt-box mono" id="txtAiPrompt" readonly></textarea>
               </div>
@@ -1382,7 +1399,7 @@
             </div>
             <div class="about-grid-3">
               <div class="wcfg-card">
-                <div class="wcfg-card-hdr"><span>上游作者</span></div>
+                <div class="wcfg-card-hdr"><span>作者与维护者</span></div>
                 <div class="about-kv-list">
                   <div class="about-kv-row"><span class="about-kv-key">开发者</span><span class="about-kv-val">ChengJia (@ChengJiaAI)</span></div>
                   <div class="about-kv-row"><span class="about-kv-key">方向</span><span class="about-kv-val">电控软件算法工程师</span></div>
@@ -1392,22 +1409,23 @@
 
               <div class="wcfg-card">
                 <div class="wcfg-card-hdr">
-                  <span>Koitoyuu Scope</span>
+                  <span>联系邮箱与问题反馈</span>
+                  <button class="btn" data-copy-text="ccdccd999@163.com" style="height:21px;padding:0 8px;font-size:11px">复制邮箱</button>
                 </div>
                 <div class="about-kv-list">
-                  <div class="about-kv-row"><span class="about-kv-key">本版维护</span><span class="about-kv-val">koitoyuu (@koitoyuu111)</span></div>
-                  <div class="about-kv-row"><span class="about-kv-key">问题反馈</span><span class="about-kv-val">请在 Koitoyuu Scope 仓库提交 Issue，附上脱敏的复现步骤。</span></div>
+                  <div class="about-kv-row"><span class="about-kv-key">常用邮箱</span><span class="about-kv-val">ccdccd999@163.com</span></div>
+                  <div class="about-kv-row"><span class="about-kv-key">问题与建议</span><span class="about-kv-val">欢迎通过 GitHub Issues 提交反馈或发起 PR 共建</span></div>
                 </div>
               </div>
 
               <div class="wcfg-card">
                 <div class="wcfg-card-hdr">
-                  <span>上游地址与本地数据</span>
-                  <button class="btn" data-copy-text="https://github.com/ChengJiaAI/FluxScope" style="height:21px;padding:0 8px;font-size:11px">复制上游链接</button>
+                  <span>开源地址与本地数据</span>
+                  <button class="btn" data-copy-text="https://github.com/ChengJiaAI/FluxScope" style="height:21px;padding:0 8px;font-size:11px">复制仓库链接</button>
                 </div>
                 <div class="about-kv-list">
                   <div class="about-kv-row"><span class="about-kv-key">开源仓库</span><span class="about-kv-val">https://github.com/ChengJiaAI/FluxScope</span></div>
-                  <div class="about-kv-row"><span class="about-kv-key">数据存储</span><span class="about-kv-val">默认位于 %APPDATA%\Koitoyuu Scope（同级新建 portable_data 目录即切便携模式）</span></div>
+                  <div class="about-kv-row"><span class="about-kv-key">数据存储</span><span class="about-kv-val">默认位于 %APPDATA%\FluxScope（同级新建 portable_data 目录即切便携模式）</span></div>
                 </div>
               </div>
             </div>
@@ -1555,6 +1573,7 @@
   <script src="workbench.js"></script>
   <script src="tune-list.js"></script>
   <script src="journal.js"></script>
+  <script src="current-trace.js"></script>
   <script src="device.js"></script>
   <script src="project.js"></script>
   <script src="app.js"></script>

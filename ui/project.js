@@ -2,8 +2,10 @@
 (function(root){
   "use strict";
   const lib="flux3.signal-groups.v1", layout="flux3.layout.";
-  const group=/^(?:grp_[0-8]|custom_(?:9|[1-9]\d+))$/;
-  const view=/^flux3\.(?:activePage|muted|chart)\.(?:grp_[0-8]|custom_\d+)(?:\.(?:scope|workbench)\.[\w.-]+)?$/;
+  const builtinCount=10;
+  const group=/^(?:grp_[0-9]|custom_[1-9]\d+)$/;
+  const oldLayout=key=>key===layout+"custom_8"||key===layout+"custom_9";
+  const view=/^flux3\.(?:activePage|muted|chart)\.(?:grp_[0-9]|custom_\d+)(?:\.(?:scope|workbench)\.[\w.-]+)?$/;
   const fields=["channels","math_channels","plots","workbench_pages"];
   const conn=["protocol","interface_type","baudrate","data_bits","stop_bits","parity","flow_control","raw_hex_display"];
   const obj=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
@@ -21,31 +23,38 @@
       inspect(v,depth+1);
     }
   }
-  // v1 files before 3.1 assigned custom_8 to the first local group.
+  // v1 files used custom_8 up to 3.0 and custom_9 in 3.1.
   // Renumber all local groups together, never channel indexes or command payloads.
   function upgrade(doc){
     if(!obj(doc?.groups)||!obj(doc.layouts)||!obj(doc.views)||!obj(doc.profile))return doc;
     const items=doc.groups.items||{};
     const refs=[doc.profile.operating_mode,...Object.keys(doc.layouts),
       ...Object.keys(doc.views).map(key=>key.split(".")[2])];
-    const legacy=refs.includes("custom_8")||
-      (Array.isArray(items[8]?.channels)&&items[8].channels.length<12);
-    if(!legacy)return doc;
+    const old=doc.groups.builtinCount;
+    const start=old===8||refs.includes("custom_8")||items[8]?.channels?.length<12 ? 8 :
+      old===9||refs.includes("custom_9")||items[9]?.channels?.length<12 ? 9 : builtinCount;
+    if(start===builtinCount)return doc;
     inspect(doc);
-    requireOk(!refs.includes("grp_8")&&doc.groups.builtinCount!==9,"组 8 同时指向辨识和旧自定义组，请核对工程");
+    for(let i=start;i<builtinCount;i++)
+      requireOk(!refs.includes("grp_"+i)&&!(old>i),"组 "+i+" 同时指向固件和旧自定义组，请核对工程");
     const out=structuredClone(doc);
+    const shift=builtinCount-start;
     const move=k=>typeof k==="string"?k.replace(/^custom_(\d+)$/,(_,id)=>{
       const n=Number(id);
-      requireOk(String(n)===id&&n>=8&&n<1023,"自定义组编号无法迁移");
-      return "custom_"+(n+1);
+      requireOk(String(n)===id&&n>=start&&n+shift<=1023,"自定义组编号无法迁移");
+      return "custom_"+(n+shift);
     }):k;
     out.groups.items=Object.fromEntries(Object.entries(items).map(([id,g])=>{
-      requireOk(String(Number(id))===id&&Number.isInteger(+id)&&+id>=0&&+id<1023,"自定义组编号无法迁移");
-      return [+id>=8?+id+1:id,g];
+      requireOk(String(Number(id))===id&&Number.isInteger(+id)&&+id>=0&&+id+shift<=1023,"自定义组编号无法迁移");
+      return [+id>=start?+id+shift:id,g];
     }));
-    out.groups.builtinCount=9;
+    out.groups.builtinCount=builtinCount;
     out.profile.operating_mode=move(out.profile.operating_mode);
-    out.layouts=Object.fromEntries(Object.entries(doc.layouts).map(([k,v])=>[move(k),v]));
+    out.layouts=Object.fromEntries(Object.entries(out.layouts).map(([k,v])=>[move(k),v]));
+    for(const l of [out.profile,...Object.values(out.layouts)]){
+      for(const page of l?.workbench_pages||[])
+        if(Number.isInteger(page.presetGroup)&&page.presetGroup>=start)page.presetGroup+=shift;
+    }
     out.views=Object.fromEntries(Object.entries(doc.views).map(([key,v])=>{
       const parts=key.split(".");
       if(parts.length>=3)parts[2]=move(parts[2]);
@@ -60,11 +69,11 @@
     inspect(doc);
     const items=doc.groups.items||{};
     requireOk(obj(items),"组列表无效");
-    let size=9;
+    let size=builtinCount;
     for(const [key,g] of Object.entries(items)){
       const i=Number(key);
-      requireOk(Number.isInteger(i)&&String(i)===key&&i>=0&&i<=1023&&(i<9||i===size++),"组编号不连续");
-      requireOk(typeof g?.name==="string"&&g.name.trim()&&Array.isArray(g.channels)&&g.channels.length>=(i<9?12:1)&&
+      requireOk(Number.isInteger(i)&&String(i)===key&&i>=0&&i<=1023&&(i<builtinCount||i===size++),"组编号不连续");
+      requireOk(typeof g?.name==="string"&&g.name.trim()&&Array.isArray(g.channels)&&g.channels.length>=(i<builtinCount?12:1)&&
         g.channels.length<=64&&g.channels.every(v=>Array.isArray(v)&&v.length===2&&v.every(s=>typeof s==="string")),"组名或通道表无效");
     }
     const known=k=>group.test(k)&&Number(k.split("_")[1])<size;
@@ -124,7 +133,7 @@
     const doc={format:"KoitoyuuScope",version:1,savedAt:new Date().toISOString(),profile:p,
       groups:JSON.parse(store.getItem(lib)||"{}"),layouts:{},views:{}};
     for(const key of Object.keys(store)){
-      if(key.startsWith(layout)&&(group.test(key.slice(layout.length))||key===layout+"custom_8")){
+      if(key.startsWith(layout)&&(group.test(key.slice(layout.length))||oldLayout(key))){
         const name=key.slice(layout.length);
         if(name!==p.operating_mode)doc.layouts[name]=JSON.parse(store.getItem(key));
       }else if(view.test(key)){
@@ -141,7 +150,7 @@
     for(const [key,v] of Object.entries(doc.views))rows.push([key,typeof v==="string"?v:JSON.stringify(v)]);
     return rows;
   }
-  const owned=key=>key===lib||key===layout+"custom_8"||view.test(key)||key.startsWith(layout)&&group.test(key.slice(layout.length));
+  const owned=key=>key===lib||oldLayout(key)||view.test(key)||key.startsWith(layout)&&group.test(key.slice(layout.length));
   function replaceStore(store,rows){
     for(const key of Object.keys(store)){
       if(owned(key))store.removeItem(key);
@@ -150,12 +159,14 @@
   }
   async function migrateLocal(profile,store,save){
     const config=JSON.parse(store.getItem(lib)||"{}");
-    if(config.builtinCount===9)return false;
-    if(profile.operating_mode!=="custom_8"&&!Object.keys(store).some(k=>owned(k)&&k.split(".")[2]==="custom_8")&&
-       !(config.items?.[8]?.channels?.length<12))return false;
+    if(config.builtinCount===builtinCount)return false;
+    const legacy=k=>k==="custom_8"||k==="custom_9";
+    if(!legacy(profile.operating_mode)&&!Object.keys(store).some(k=>owned(k)&&legacy(k.split(".")[2]))&&
+       !(config.items?.[8]?.channels?.length<12)&&!(config.items?.[9]?.channels?.length<12)&&
+       !(config.builtinCount===9&&config.items?.[9])&&!(config.builtinCount===8&&config.items?.[8]))return false;
     const current=collect(profile,store);
     const prev=Object.keys(store).filter(owned).map(k=>[k,store.getItem(k)]);
-    const updated={...profile,operating_mode:current.profile.operating_mode};
+    const updated={...profile,operating_mode:current.profile.operating_mode,workbench_pages:current.profile.workbench_pages};
     try{
       replaceStore(store,entries(current));
       if(updated.operating_mode!==profile.operating_mode)await save(updated);
@@ -234,7 +245,7 @@
       q("section strong").textContent=restore?"恢复导入前的配置":path.split(/[\\/]/).pop();
       const p=data.profile;
       q("section p").textContent=info.size+" 组，已保存 "+info.pages+" 个工作页、"+info.tiles+" 个控件。当前组 "+p.operating_mode+"，"+p.channels.length+" 路。已保存 "+info.commands+" 个发送项，其中 "+info.auto+" 个设置了自动发送。";
-      if(input!==data)report.textContent="旧工程的自定义组已顺延一位，组 8 留给参数辨识。原文件不变。";
+      if(input!==data)report.textContent="旧工程的自定义组已顺延到组 10 起，组 8 用于参数辨识，组 9 用于齿槽对照。原文件不变。";
       box.hidden=false;staged=data;
     }
     handle("[data-import]",()=>preview(false));

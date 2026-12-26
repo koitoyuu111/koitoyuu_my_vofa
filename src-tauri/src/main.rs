@@ -104,6 +104,30 @@ async fn record_action(state: State<'_, AppState>, args: Value) -> Result<Value,
 }
 
 #[tauri::command]
+fn save_current_trace(rows:Vec<[f32;8]>,trigger:usize,flags:u32,bw:f32,kp:f32,ki:f32) -> Result<Option<String>,String> {
+    if rows.len()!=192 || trigger>32 || flags>3 || ![bw,kp,ki].iter().chain(rows.iter().flatten()).all(|n|n.is_finite()) {
+        return Err("捕获数据不完整".into());
+    }
+    let Some(path)=pick_file_dialog("save".into(),Some("4310_current_20k.csv".into()),Some("csv".into())) else {return Ok(None)};
+    if !path.to_lowercase().ends_with(".csv"){return Err("请使用 .csv 后缀".into())}
+    let mut csv=String::from("time_ms,Id_cmd_A,Iq_cmd_A,Id_ref_A,Iq_ref_A,Id_A,Iq_A,Ud_V,Uq_V,cog_en,damping_en,bw_Hz,Kp,KiTs\n");
+    for (i,row) in rows.iter().enumerate(){
+        csv.push_str(&format!("{:.2}",(i as f64-trigger as f64)*0.05));
+        for x in row {csv.push_str(&format!(",{x}"));}
+        csv.push_str(&format!(",{},{},{bw},{kp},{ki}\n",flags&1,(flags>>1)&1));
+    }
+    fs::write(&path,csv).map_err(|e|e.to_string())?;
+    Ok(Some(path))
+}
+
+#[tauri::command]
+async fn current_trace(state: State<'_,AppState>,epoch:u64,action:String) -> Result<Value,String> {
+    let eng=state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.current_trace(epoch,&action))
+        .await.map_err(|e|e.to_string())?
+}
+
+#[tauri::command]
 async fn tune_board(state: State<'_, AppState>, epoch:u64, action:String, before:Vec<f32>, values:Vec<f32>, confirmed:bool) -> Result<Value,String> {
     let eng=state.engine.clone();
     tauri::async_runtime::spawn_blocking(move || eng.tune_board(epoch,&action,&before,&values,confirmed))
@@ -795,9 +819,7 @@ fn main() {
                 }),
             });
 
-            // The public desktop app only listens for local automation when opted in.
-            let mcp_ok = std::env::args().any(|arg| arg == "--mcp-http")
-                && start_embedded_http_mcp(Arc::clone(&eng_setup), hooks);
+            let mcp_ok = start_embedded_http_mcp(Arc::clone(&eng_setup), hooks);
             app.manage(AppState {
                 engine: Arc::clone(&eng_setup),
                 mcp_online: mcp_ok,
@@ -812,6 +834,8 @@ fn main() {
             get_readout_at,
             check_data_seq,
             query_foc_status,
+            save_current_trace,
+            current_trace,
             tune_board,
             flasher::firmware_inspect,
             flasher::firmware_flash,

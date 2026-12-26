@@ -61,6 +61,31 @@ async function main() {
     console.log("UI",await page.title(),await page.locator("#sbFrames").textContent());
     await snap("workbench");
     assert.equal(await page.title(),"Koitoyuu Scope");
+    await click('[data-group="grp_9"]');
+    await page.waitForSelector('[data-group="grp_9"][aria-pressed=true]');
+    await snap("comparison");
+    await click('[data-group="grp_3"]');
+    await click('[data-page="device"].rail-btn');
+    await click('[data-devtab="trace"]');
+    assert.ok(await page.locator("#trArm").isDisabled());
+    await page.evaluate(()=>{
+      const rows=Array.from({length:192},(_,i)=>{
+        const r=i<32?0:0.5, d=Math.max(0,i-32);
+        return [r,0,r*(1-Math.exp(-d/3)),0,r*(1-Math.exp(-d/4)*Math.cos(d/2)),.01*Math.sin(i/4),2.6,0];
+      });
+      const trace=window.createCurrentTrace(async(cmd,x)=>{
+        if(cmd!=="current_trace"||x.action!=="read")throw Error("unexpected request");
+        return {state:3,id:7,trigger:32,hz:20000,flags:2,bw:1000,kp:13.069,ki:1.643,rows};
+      });
+      trace.link(123);
+    });
+    await click("#trRead");
+    await page.waitForSelector("#trPlots svg");
+    assert.equal(await page.locator("#trPlots svg").count(),2);
+    assert.equal(await page.locator("#trPlots rect").count(),384);
+    assert.ok(await page.locator("#trSave").isEnabled());
+    await snap("capture-demo");
+    await click('[data-page="workbench"].rail-btn');
     const project=path.join(scratch,"速度环试验.kscope");
     // Only emulate the native file chooser. Use the production project module and Rust command layer.
     const linkFile=async()=>page.evaluate(async filename=>{
@@ -82,7 +107,7 @@ async function main() {
     await page.fill('.signal-editor [name="size"]',"16");
     await page.fill('.sg-list label:last-child input:first-of-type',"实际电压");
     await click('.signal-editor button[type=submit]');
-    await page.waitForSelector('[data-group="custom_9"][aria-pressed=true]');
+    await page.waitForSelector('[data-group="custom_10"][aria-pressed=true]');
     await click("#newWorkspace");
     await page.waitForSelector(".wb-page-tab:nth-child(2).active");
     await page.locator(".wb-page-tab.active").dblclick();
@@ -102,8 +127,8 @@ async function main() {
     assert.equal(await page.locator('input[data-param="low_gain"],input[data-param="vlow_gain"]').count(),0);
     assert.equal(await page.locator('#devRows input[data-param]').count(),29);
     const exported=JSON.parse(fs.readFileSync(project,"utf8"));
-    assert.equal(exported.layouts.custom_9.channels[15].name,"实际电压");
-    assert.equal(exported.layouts.custom_9.workbench_pages.at(-1).tiles.at(-1).spin,true);
+    assert.equal(exported.layouts.custom_10.channels[15].name,"实际电压");
+    assert.equal(exported.layouts.custom_10.workbench_pages.at(-1).tiles.at(-1).spin,true);
     assert.equal(exported.views["flux3.muted.grp_3"].CH0,true);
     assert.equal(exported.profile.connection.last_port,undefined);
     await click(".ks-project [data-close]");
@@ -112,16 +137,19 @@ async function main() {
     await page.waitForSelector('[data-group="grp_3"]:has-text("待恢复")');
     await sleep(300);await linkFile();
     await click("#ksProject");
-    for(const broken of ["{",JSON.stringify({...exported,version:89}),JSON.stringify({...exported,layouts:{custom_9:{}}})]){
+    for(const broken of ["{",JSON.stringify({...exported,version:89}),JSON.stringify({...exported,layouts:{custom_10:{}}})]){
       fs.writeFileSync(project,broken);
       await click(".ks-project [data-import]");await sleep(180);
       assert.ok(await status.textContent());assert.ok(!await page.locator(".ks-project [data-apply]").isVisible());
     }
     console.log("PASS invalid JSON, version and inactive layout refused");
     // Recreate a pre-3.1 saved project, including the first local group and its views.
-    const legacy=JSON.parse(JSON.stringify(exported).replaceAll("custom_9","custom_8"));
+    const legacy=JSON.parse(JSON.stringify(exported).replaceAll("custom_10","custom_8"));
+    // A real 3.0 file cannot include the new layout visited above.
+    delete legacy.layouts.grp_9;
+    for (const key of Object.keys(legacy.views)) if (key.split(".")[2]==="grp_9") delete legacy.views[key];
     delete legacy.groups.builtinCount;
-    legacy.groups.items[8]=legacy.groups.items[9];delete legacy.groups.items[9];
+    legacy.groups.items[8]=legacy.groups.items[10];delete legacy.groups.items[10];
     fs.writeFileSync(project,JSON.stringify(legacy));
     await click(".ks-project [data-import]");await sleep(250);
     assert.match(await status.textContent(),/顺延/);
@@ -138,7 +166,7 @@ async function main() {
     await apply();
     assert.doesNotMatch(await page.innerText('[data-group="grp_3"]'),/待恢复/);
     await page.waitForSelector('.wb-val-item.signal-off[data-telemetry="CH0"]');
-    await click('[data-group="custom_9"]');
+    await click('[data-group="custom_10"]');
     await page.waitForSelector('.wb-page-tab.active:has-text("验证页")');
     await page.waitForSelector('.cmd-tile .cmd-auto');
     await click("#ksProject");await click(".ks-project [data-restore]");

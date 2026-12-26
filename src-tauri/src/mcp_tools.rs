@@ -38,7 +38,7 @@ pub fn resolve_gui_exe_path() -> PathBuf {
         return cur;
     }
     PathBuf::from(if cfg!(windows) {
-        "Koitoyuu Scope.exe"
+        "FluxScope.exe"
     } else {
         "FluxScope"
     })
@@ -49,7 +49,7 @@ pub fn build_universal_ai_prompt() -> String {
         .to_string_lossy()
         .replace('\\', "/");
     format!(
-        r#"请安装并连接我电脑上的 Koitoyuu Scope 电控高速示波与静态分析上位机 MCP 服务（共 16 个读写接口）：
+        r#"请安装并连接我电脑上的 FluxScope 电控高速示波与静态分析上位机 MCP 服务（共 16 个读写接口）：
 
 1. 方式一：单文件 Stdio 模式（推荐，支持界面在线实时联动 + 界面关闭时无头离线读写与一键唤醒）
    - command: {app_bin}
@@ -66,7 +66,7 @@ pub fn build_universal_ai_prompt() -> String {
    - Claude Code 一键添加：
      claude mcp add fluxscope -- "{app_bin}" --mcp
 
-2. 方式二：HTTP 免路径直连（仅当以 --mcp-http 参数启动 Koitoyuu Scope 后在线）
+2. 方式二：HTTP 免路径直连（当 FluxScope 桌面窗口打开时自动在线）
    - url: http://127.0.0.1:18580/mcp
 
 连接后，当你修改固件通信通道时请同步更新上位机通道、显示增益、派生公式与右侧栏仪表控件；进行控制环路调参或噪声谐波排查时，可直接调用阶跃整定 PK、加窗 FFT/THD 诊断、离线滤波器设计（生成下位机 C 代码）与画布截图接口。"#
@@ -2514,7 +2514,7 @@ pub fn execute_mcp_tool(
                     "screenshot_path": p.to_string_lossy(),
                 }))
             } else {
-                Err("当前图形界面未打开；请先打开 Koitoyuu Scope 或调用 foc_launch_studio".to_string())
+                Err("当前图形界面未打开；请先打开 FluxScope 或调用 foc_launch_studio".to_string())
             }
         }
 

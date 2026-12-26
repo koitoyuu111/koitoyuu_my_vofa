@@ -1,4 +1,4 @@
-/* FluxScope — koitoyuu 24V 4310 FOC Firmware Control & 9-Group VOFA Preset Module
+/* FluxScope — koitoyuu 24V 4310 FOC Firmware Control & 10-Group VOFA Preset Module
  *
  * 对应固件：koitoyuu_FOC_4310 (STM32G431CBU6 + STSPIN32G4 + MT6835 + INA240A1)
  * 上行协议：VOFA+ JustFloat, 12 float 通道 + {00 00 80 7F}, 5kHz (VOFA_DIV=4)
@@ -71,7 +71,7 @@
     "13": { label: "辨识失败", color: "#EF4444" }
   };
 
-  // 9 个 VOFA 显示组（与 Moto.c 中 Moto_VOFA_BuildFrame() 的 switch(vofa_grp) 完全一致）
+  // 10 个 VOFA 显示组（与 Moto.c 中 Moto_VOFA_BuildFrame() 的 switch(vofa_grp) 完全一致）
   const VOFA_GROUPS = [
     {
       id: 0,
@@ -360,6 +360,33 @@
       stateCh: 0,
       stateEnum: ENUM_IDN_STATE,
       umagCh: null
+    },
+    {
+      id: 9,
+      key: "grp_9",
+      name: "组9: 齿槽对照",
+      shortName: "齿槽对照",
+      plots: [
+        { id: "plot_1", title: "目标与实测转速", y_label: "RPM", height_weight: 1 },
+        { id: "plot_2", title: "齿槽补偿与 q 轴电流", y_label: "A", height_weight: 1 }
+      ],
+      channels: [
+        ["目标转速", "spd_tgt", "RPM", true, "plot_1", true, 2],
+        ["实测转速", "rpm_dir", "RPM", true, "plot_1", true, 2],
+        ["机械角", "th_enc", "rad", false, "none", false, 4],
+        ["补偿前 Iq 目标", "Iq_tgt", "A", true, "plot_2", false, 4],
+        ["实测 Iq", "Iq", "A", true, "plot_2", true, 4],
+        ["齿槽补偿", "cog_comp", "A", true, "plot_2", true, 4],
+        ["齿槽开关", "cog_en", "", false, "none", true, 0],
+        ["齿槽表有效", "cog_valid", "", false, "none", true, 0],
+        ["原始转速", "rpm_raw", "RPM", false, "plot_1", false, 2],
+        ["电流环 Iq 参考", "iq_ref", "A", true, "plot_2", true, 4],
+        ["阻尼开关", "damping_en", "", false, "none", true, 0],
+        ["编码器原始码", "enc_raw", "cnt", false, "none", false, 0]
+      ],
+      math: [],
+      stateCh: null,
+      umagCh: null
     }
   ];
 
@@ -383,13 +410,13 @@
     { id: 0x20, symbol: "CMD_ID_TGT", name: "Id 目标电流 A (±1.5)", defVal: 0 },
     { id: 0x21, symbol: "CMD_IQ_TGT", name: "Iq 目标电流 A (±1.5)", defVal: 0.2 },
     { id: 0x30, symbol: "CMD_ENC_EN", name: "编码器使能 (0/1)", defVal: 1 },
-    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~8)", defVal: 3 },
+    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~9)", defVal: 3 },
     { id: 0x32, symbol: "CMD_SPD_EN", name: "速度外环开关 (0/1)", defVal: 1 },
     { id: 0x33, symbol: "CMD_ENC_WIN", name: "转速低通截止 fc Hz", defVal: 280 },
     { id: 0x34, symbol: "CMD_ANG_KP", name: "角度环 Kp (rpm/rad)", defVal: 100 },
     { id: 0x35, symbol: "CMD_ANG_TH", name: "角度环启用阈值 rpm", defVal: 5 },
     { id: 0x36, symbol: "CMD_ANG_LIM", name: "角度环限幅 rpm", defVal: 20 },
-    { id: 0x37, symbol: "CMD_COG_EN", name: "齿槽前馈开关 (0/1)", defVal: 1 },
+    { id: 0x37, symbol: "CMD_COG_EN", name: "齿槽补偿开关 (0/1)", defVal: 0 },
     { id: 0x38, symbol: "CMD_COG_CAL", name: "一键测齿槽表", defVal: 1 },
     { id: 0x39, symbol: "CMD_COG_ERASE", name: "擦除齿槽表", defVal: 1 },
     { id: 0x40, symbol: "CMD_CUR_KP", name: "电流环 Kp (V/A)", defVal: 10.45522 },
@@ -397,6 +424,7 @@
     { id: 0x42, symbol: "CMD_CUR_ANG", name: "角度源 (0=开环 1=编码器)", defVal: 1 },
     { id: 0x43, symbol: "CMD_CUR_RESET", name: "清电流环积分", defVal: 0 },
     { id: 0x44, symbol: "CMD_CUR_BW", name: "电流环带宽 fc Hz", defVal: 800 },
+    { id: 0x45, symbol: "CMD_CUR_DAMPING", name: "电流参考阻尼开关 (0/1)", defVal: 0 },
     { id: 0x46, symbol: "CMD_SPD_KP", name: "速度环 Kp (A/rpm)", defVal: 0.003 },
     { id: 0x47, symbol: "CMD_SPD_KI", name: "速度环 Ki (A/(rpm·s))", defVal: 0.16 },
     { id: 0x50, symbol: "CMD_CALIB_SAVE", name: "校准参数存 Flash", defVal: 1 },
@@ -429,6 +457,7 @@
     { id: 0x6E, symbol: "CMD_STATUS_QUERY", name: "查询模式及运行状态", defVal: 1 },
     { id: 0x6F, symbol: "CMD_HW_QUERY", name: "读取启动与外设诊断", defVal: 1 },
     { id: 0x75, symbol: "CMD_DRIVER_REINIT", name: "停机重新初始化", defVal: 1 },
+    { id: 0x76, symbol: "CMD_TRACE_ARM", name: "20 kHz 阶跃捕获 (0 取消 / 1 等待)", defVal: 0 },
     { id: 0xFF, symbol: "CMD_EMERGENCY", name: "紧急急停 (E-STOP)", defVal: 0 }
   ];
 
@@ -788,7 +817,7 @@
 
     let txSession=0;
     async function sendCmd(cmdId, value, label, quiet=false) {
-      if (cmdId === 0x31) return Number(value)<=7 && switchVofaGroup(Number(value),true);
+      if (cmdId === 0x31) return !VOFA_GROUPS[Number(value)]?.local && switchVofaGroup(Number(value),true);
       const numVal = Number(value);
       if (!Number.isFinite(numVal)) { showToast("请输入有效参数"); return false; }
       if((cmdId===0x62 || cmdId===0x75) && epoch===null) {
@@ -870,7 +899,7 @@
     // Keep the current mapping until the backend commits the recording boundary.
     let switching = false;
     function canFollow(){
-      return window.SignalGroups?.auto() && /^grp_[0-8]$/.test(getProfile()?.operating_mode);
+      return window.SignalGroups?.auto() && /^grp_[0-9]$/.test(getProfile()?.operating_mode);
     }
     async function switchVofaGroup(grpIdx, sendToMcu, confirmedEpoch=null) {
       const previous = getProfile();

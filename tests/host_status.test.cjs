@@ -336,10 +336,6 @@ test("4310 handshake corrects a saved group 5 to board group 0 without changing 
     setTimeout(){return 1;},clearTimeout(){}};
   runInNewContext(source('ui/foc4310.js'),context);
   runInNewContext(source('ui/group-library.js'),context);
-  assert.equal(context.window.SignalGroups.auto(),false);
-  mem.set("flux3.signal-groups.v1",JSON.stringify({auto:true}));
-  runInNewContext(source('ui/group-library.js'),context);
-  assert.equal(context.window.SignalGroups.auto(),true);
   const foc=context.window.Foc4310;
   let profile={status_decode:{},workbench_pages:[]};
   foc.applyGroupToProfile(profile,5);

@@ -78,3 +78,11 @@
 #jrRows tr.changed td:nth-child(4){color:var(--accent);font-weight:bold}
 @media(max-width:1150px){#jrIndex{width:211px}#jrIndex header{padding-inline:6px;gap:4px}#devJournal{padding:8px}#page-device .dev-head{gap:6px;padding-inline:10px}.dev-head>div{margin-right:4px}}
 @media(max-height:780px){#devJournal{gap:5px;padding:6px}#devJournal .dev-strip{padding:6px 12px}#devJournal .dev-data header{padding-block:5px}}
+
+.dev-head{flex-wrap:wrap}
+#devTrace{padding:14px 20px;display:grid;gap:12px;color:var(--text-secondary)}
+#devTrace .dev-strip{flex-wrap:wrap;padding:14px}
+#devTrace .dev-flash-card{display:block;padding:16px}
+#devTrace p{margin:4px 0;line-height:1.65}
+#trPlots svg{display:block;width:100%;max-height:32vh;min-height:165px}
+#trPlots text{fill:var(--text-primary);font:13px var(--code)}

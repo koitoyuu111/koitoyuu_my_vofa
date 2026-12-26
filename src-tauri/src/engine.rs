@@ -210,7 +210,7 @@ impl HybridJustFloatParser {
             let Ok(parsed) = field.parse::<u32>() else { return false };
             status.push(parsed);
         }
-        if status.len()==13 && status[1]==254 {
+        if status.len()==13 && matches!(status[1],253 | 254) {
             self.buf.drain(..Self::STATUS_HEADER.len() + end + 1);
             if tuning::check_packet(&status) { self.tuning_reply=Some(status); }
             return true;
@@ -221,7 +221,7 @@ impl HybridJustFloatParser {
             return false;
         }
         if status.len() == 13 && (status[3] > 8191 || status[4] > 9 || status[5] > 7 ||
-            status[6] > 255 || status[7] > 255 || status[8] > 255 || status[9] > 8 || status[12] > 4095) {
+            status[6] > 255 || status[7] > 255 || status[8] > 255 || status[9] > 9 || status[12] > 4095) {
             return false;
         }
         self.buf.drain(..Self::STATUS_HEADER.len() + end + 1);
@@ -1269,7 +1269,7 @@ impl TelemetryEngine {
             .join(" ");
         let lbl = format!("[FOC TX] cmd=0x{:02X} val={:.4} | {}", cmd_id, value, hex_str);
         self.send_raw_bytes(&frame, Some(&lbl))?;
-        if cmd_id == 0x31 && (0.0..=8.0).contains(&value) && value.fract() == 0.0 {
+        if cmd_id == 0x31 && (0.0..=9.0).contains(&value) && value.fract() == 0.0 {
             self.segment_recording(format!("VOFA {}", value as u8));
         }
         Ok(frame)

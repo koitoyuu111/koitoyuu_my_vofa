@@ -45,7 +45,7 @@ pub fn app_data_dir() -> PathBuf {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
         .unwrap_or_else(|| PathBuf::from("."));
-    ensure_subdirs(base.join("Koitoyuu Scope"))
+    ensure_subdirs(base.join("FluxScope"))
 }
 
 fn ensure_subdirs(root: PathBuf) -> PathBuf {

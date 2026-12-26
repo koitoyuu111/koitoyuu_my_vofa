@@ -9,7 +9,7 @@ use std::{
 
 const WRITABLE: usize = 31;
 const TOTAL: usize = 45;
-const VERSION: u32 = 30100;
+const VERSION: u32 = 30200;
 static SERIAL: AtomicU32 = AtomicU32::new(1);
 
 fn crc(words: impl Iterator<Item = u32>) -> u32 {
@@ -23,7 +23,7 @@ fn crc(words: impl Iterator<Item = u32>) -> u32 {
     !c
 }
 pub(super) fn check_packet(v: &[u32]) -> bool {
-    v.len() == 13 && v[1] == 254 && v[12] == crc(v[..12].iter().copied())
+    v.len() == 13 && matches!(v[1], 253 | 254) && v[12] == crc(v[..12].iter().copied())
 }
 fn tag(v: &[f32]) -> u32 {
     crc(v.iter().map(|n| n.to_bits())) & 0xffffff
@@ -70,8 +70,8 @@ impl TelemetryEngine {
             let start = Instant::now();
             while start.elapsed() < Duration::from_millis(550) {
                 if let Some((epoch, v)) = self.tuning_reply.lock().unwrap().take() {
-                    if epoch == ep && v[0] == token && v[2] == page {
-                        if v[3] != VERSION || v[6] != TOTAL as u32 {
+                    if epoch == ep && v[0] == token && v[1] == 254 && v[2] == page {
+                        if !matches!(v[3], 30100 | VERSION) || v[6] != TOTAL as u32 {
                             return Err("参数协议版本不匹配".into());
                         }
                         return Ok(v);
@@ -80,17 +80,17 @@ impl TelemetryEngine {
                 thread::sleep(Duration::from_millis(3));
             }
         }
-        Err("未收到有效参数应答。请检查 App 3.1.0 和 USB JustFloat 连接，再重新读取".into())
+        Err("未收到有效参数应答。请检查 App 3.1 / 3.2 和 USB JustFloat 连接，再重新读取".into())
     }
-    fn tune_read(&self, ep: u64) -> Result<(Vec<f32>, u32, u32), String> {
+    fn tune_read(&self, ep: u64) -> Result<(Vec<f32>, u32, u32, u32), String> {
         let token = SERIAL.fetch_add(1, Ordering::Relaxed) % 131070 + 1;
         let mut values = Vec::new();
         let mut meta = None;
         for page in 0..TOTAL / 5 {
             let p = self.tune_page(ep, token, page as u32)?;
             if meta
-                .replace((p[4], p[5]))
-                .is_some_and(|m| m != (p[4], p[5]))
+                .replace((p[4], p[5], p[3]))
+                .is_some_and(|m| m != (p[4], p[5], p[3]))
             {
                 return Err("快照已变化，请重新读取".into());
             }
@@ -99,8 +99,74 @@ impl TelemetryEngine {
         if values.iter().any(|v| !v.is_finite()) {
             return Err("固件返回无效数值".into());
         }
-        let (flags, generation) = meta.unwrap();
-        Ok((values, flags, generation))
+        let (flags, generation, version) = meta.unwrap();
+        Ok((values, flags, generation, version))
+    }
+
+    fn trace_page(&self, ep: u64, page: u32) -> Result<Vec<u32>, String> {
+        let token = SERIAL.fetch_add(1, Ordering::Relaxed) % 65535 + 1;
+        for _ in 0..3 {
+            *self.tuning_reply.lock().unwrap() = None;
+            self.tune_send(ep, &[(0x77, (token * 256 + page) as f32)])?;
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_millis(300) {
+                if let Some((e, w)) = self.tuning_reply.lock().unwrap().take() {
+                    if e == ep && w[0] == token && w[1] == 253 && w[2] == page {
+                        return Ok(w);
+                    }
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+        Err(format!(
+            "捕获页 {} 无有效应答，请确认 App 3.2.0 和 USB 连接",
+            page
+        ))
+    }
+
+    pub fn current_trace(&self, ep: u64, action: &str) -> Result<Value, String> {
+        let _guard = self.tuning_busy.try_lock().map_err(|_| "设备查询进行中")?;
+        let before = self.trace_page(ep, 0)?;
+        if matches!(action, "arm" | "cancel") {
+            self.tune_send(ep, &[(0x76, if action == "arm" { 1.0 } else { 0.0 })])?;
+        } else if !matches!(action, "status" | "read") {
+            return Err("未知采集操作".into());
+        }
+        let p = if matches!(action, "arm" | "cancel") {
+            let after = self.trace_page(ep, 0)?;
+            if after[3] == before[3] {
+                return Err(
+                    "未接受操作。等待阶跃需要电机已在有感电流模式运行，且无标定或锁存。".into(),
+                );
+            }
+            after
+        } else {
+            before
+        };
+        if p[4] > 4 || p[7] != 20000 || p[8] > 3 {
+            return Err("设备采集协议不匹配".into());
+        }
+        let mut rows = Vec::new();
+        if action == "read" && p[4] == 3 {
+            if p[5] != 192 || p[6] > 32 {
+                return Err("采集长度或触发点无效".into());
+            }
+            for page in 1..=p[5] {
+                let reply = self.trace_page(ep, page)?;
+                if reply[3] != p[3] {
+                    return Err("捕获已被替换，请重新读取".into());
+                }
+                let row: Vec<_> = reply[4..12].iter().copied().map(f32::from_bits).collect();
+                if row.iter().any(|v| !v.is_finite()) {
+                    return Err("电流捕获含无效数据".into());
+                }
+                rows.push(row);
+            }
+        }
+        Ok(
+            json!({"id":p[3],"state":p[4],"trigger":p[6],"hz":p[7],"flags":p[8],
+            "bw":f32::from_bits(p[9]),"kp":f32::from_bits(p[10]),"ki":f32::from_bits(p[11]),"rows":rows}),
+        )
     }
 
     pub fn tune_board(
@@ -112,7 +178,7 @@ impl TelemetryEngine {
         confirmed: bool,
     ) -> Result<Value, String> {
         let _guard = self.tuning_busy.try_lock().map_err(|_| "参数操作进行中")?;
-        let (mut data, mut flags, mut generation) = self.tune_read(ep)?;
+        let (mut data, mut flags, mut generation, mut version) = self.tune_read(ep)?;
         if action != "read" {
             if !confirmed || !matches!(action, "ram" | "flash") {
                 return Err("未确认操作".into());
@@ -154,14 +220,14 @@ impl TelemetryEngine {
             }
             let check = tag(values) ^ if flash { 0x4310a5 } else { 0 };
             self.tune_send(ep, &[(if flash { 0x74 } else { 0x72 }, check as f32)])?;
-            (data, flags, generation) = self.tune_read(ep)?;
+            (data, flags, generation, version) = self.tune_read(ep)?;
             require_ok(flags, 0)?;
             if &data[..WRITABLE] != values || (flash && flags & 6 != 6) {
                 return Err("写入后回读不一致，请重新读取".into());
             }
         }
         Ok(
-            json!({"version":"3.1.0","values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
+            json!({"version":if version==VERSION {"3.2.0"} else {"3.1.0"},"values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
         )
     }
 }
@@ -170,6 +236,25 @@ impl TelemetryEngine {
 mod tests {
     use super::*;
     use crate::engine::HybridJustFloatParser;
+    #[test]
+    fn trace_interleaved_with_samples() {
+        use super::super::HybridJustFloatParser;
+        let mut words = vec![1,253,1,1,1069547520,3217031168,1136132096,0,0,0,0,0,2145025784];
+        let msg = format!("\n@4310,{}\n",words.iter().map(|x|x.to_string()).collect::<Vec<_>>().join(","));
+        let mut frame=vec![0u8;48];
+        frame.extend_from_slice(&[0,0,128,127]);
+        let stream=[&frame[..],msg.as_bytes(),&frame[..]].concat();
+        for chunk in 1..=stream.len() {
+            let mut parser=HybridJustFloatParser::new(Some(12));
+            parser.foc_enabled=true;
+            let n:usize=stream.chunks(chunk).map(|c|parser.feed(c).0.len()).sum();
+            assert_eq!(n,2);
+            assert_eq!(parser.tuning_reply.as_ref(),Some(&words));
+        }
+        words[4]^=1;
+        assert!(!check_packet(&words));
+    }
+
     #[test]
     fn tune_reply_split_and_crc() {
         let mut words = vec![9, 254, 1, 30100, 3, 100, 45, 2, 3, 4, 5, 0xffff0000];

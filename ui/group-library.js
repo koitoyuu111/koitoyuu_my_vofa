@@ -36,7 +36,7 @@
     localStorage.setItem(storageKey,JSON.stringify(config));
     install(g.id,entry);
   }
-  const auto=()=>config.auto===true;
+  const auto=()=>config.auto!==false;
   function editor(profile,create,onSave) {
     const g=groups.find(v=>v.key===profile.operating_mode);
     if(!create&&!g)return;
