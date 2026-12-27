@@ -76,6 +76,7 @@ function rig(t, replies = {}) {
     },addEventListener(type,cb){this[type]=cb;}
   };
   const click=key=>panel.click({target:btn[key]});
+  const select=id=>panel.click({target:element({do:"edit",id})});
   const calls=[], windows=[], profile={channels:[{index:0},{index:1,name:"Iq",visible:false}],math_channels:[],plots:[]};
   t.mock.method(global,"setInterval",()=>0);
   const doc=global.document;
@@ -104,7 +105,7 @@ function rig(t, replies = {}) {
   labUI.update(vp);
   for(const [key,value] of Object.entries({pre:30,duration:100,threshold:0,span:100,edge:"rising",triggerKey:"CH1",measureKey:"CH1"})) el[key].value=value;
   el.saveTrigger.checked=true;
-  return {labUI,el,btn,click,calls,windows};
+  return {labUI,el,btn,click,select,calls,windows};
 }
 
 test("single trigger uses hidden CH1, archives the exact window and overlays an event",async t=>{
@@ -172,7 +173,7 @@ test("loading a recording replaces stale events and repositions playback even af
   await click("play");
   assert.match(el.info.textContent,/先打开/);
   await click("load");
-  assert.equal(calls.at(-1).args.id,"1");
+  assert.equal(calls.find(c=>c.args?.action==="load").args.id,"1");
   assert.deepEqual(labUI.overlay().markers,[{time_s:2,text:"Ki 4"}]);
   assert.match(el.position.textContent,/1000 ms/);
   await click("compare");
@@ -183,6 +184,93 @@ test("loading a recording replaces stale events and repositions playback even af
   labUI.reset();
   assert.deepEqual(labUI.overlay(),{traces:[],markers:[]});
   assert.equal(el.position.textContent,"—");
+});
+
+const archive=(id,started_ms=Number(id))=>({
+  id,name:"编码器诊断",started_ms,frames:Number(id)*5000,group:"grp_10",channels:12,t_min:0,t_max:Number(id)
+});
+
+test("reopening history and refreshing follows the live ID, including equal-named segments", async t=>{
+  t.mock.method(global,"setTimeout",()=>0);
+  let source={active_id:"1",records:[archive("1")]};
+  const {labUI,click,calls,el,select}=rig(t,{
+    list:()=>source,pick_file_dialog:({defaultName})=>defaultName,export:()=>({samples:123})
+  });
+  await labUI.open("history");
+  await click("csv");
+  labUI.close();
+  source={active_id:"2",records:[archive("1"),archive("2"),archive("3")]};
+  await labUI.open("history");
+  assert.match(el.recordTarget.textContent,/当前录波.*10000 帧/);
+  await select("2"); // Clicking the current record does not pin it as an archive.
+  await click("csv");
+  source={...source,active_id:"3"};
+  await click("list");
+  await click("bin");
+  const saved=calls.filter(c=>c.args?.action==="export").map(c=>c.args);
+  assert.deepEqual(saved.map(a=>a.id),["1","2","3"]);
+  assert.ok(saved.every(a=>a.follow));
+  assert.match(saved[1].path,/编码器诊断_\d{8}_\d{6}_002_2\.csv/);
+  assert.match(saved[2].path,/_003_3\.bin/);
+  assert.match(el.info.textContent,/123 帧/);
+});
+
+test("a manual archive choice and a draft survive refresh, follow resumes, no implicit fallback to a filtered row", async t=>{
+  t.mock.method(global,"setTimeout",()=>0);
+  let source={active_id:"2",records:[{...archive("1"),name:"旧记录"},archive("2")]};
+  const {labUI,click,calls,select,el}=rig(t,{
+    list:()=>source,pick_file_dialog:({defaultName})=>defaultName,export:()=>({samples:123})
+  });
+  await labUI.open("history");
+  el.filter.value="旧记录";
+  el.filter.oninput();
+  assert.equal(el.editor.hidden,true);
+  await select("1");
+  el.note.value="待存";
+  el.note.oninput();
+  source={active_id:"3",records:[...source.records,archive("3")]};
+  await click("list");
+  assert.equal(el.note.value,"待存");
+  assert.match(el.recordTarget.textContent,/固定选择/);
+  await click("csv");
+  await click("follow");
+  await click("csv");
+  assert.deepEqual(calls.filter(c=>c.args?.action==="export").map(c=>[c.args.id,c.args.follow]),[["1",false],["3",true]]);
+});
+
+test("in-flight history list and native save dialog cannot revive an old ID after clearing the waveform",async t=>{
+  t.mock.method(global,"setTimeout",()=>0);
+  let finish,resolveList;
+  let source={active_id:"1",records:[archive("1")]};
+  const {labUI,click,calls,el}=rig(t,{
+    list:()=>source,pick_file_dialog:()=>new Promise(r=>{finish=r;})
+  });
+  await labUI.open("history");
+  const save=click("csv");
+  source=new Promise(r=>{resolveList=r;});
+  const old=click("list");
+  source={active_id:"",is_streaming:true,records:[archive("1")]};
+  labUI.reset();
+  resolveList({active_id:"1",records:[archive("1")]});
+  await old;
+  assert.equal(el.editor.hidden,true);
+  finish("stale.csv");
+  await save;
+  assert.ok(!calls.some(c=>c.args?.action==="export"));
+  source={active_id:"2",is_streaming:true,records:[archive("2"),archive("1")]};
+  labUI.status(source);
+  await new Promise(r=>setImmediate(r));
+  assert.match(el.recordTarget.textContent,/当前录波.*10000 帧/);
+});
+
+test("offline playback, stopped and empty sources resolve to the intended recording only",()=>{
+  const latest=archive("2");
+  assert.equal(lab.followId({recorded_id:"1"},latest),"1");
+  assert.equal(lab.followId({loaded_id:"1"},latest),"1");
+  assert.equal(lab.followId({loaded_id:"bin:1"},latest),"bin:1");
+  assert.equal(lab.followId({is_streaming:true},latest),undefined);
+  assert.equal(lab.followId({buffered_frames:345},latest),undefined);
+  assert.equal(lab.followId({},latest),"2");
 });
 
 test("source changes discard in-flight reference requests", async t=>{

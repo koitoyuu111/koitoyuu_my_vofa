@@ -133,3 +133,16 @@
 #encoderLab .fit-tools button:disabled{opacity:.48}
 
 #wbSweep[hidden],#wbEndSweep[hidden]{display:none!important}
+
+#encoderLab .fit-scroll{overflow:auto;border:1px solid var(--border);border-radius:6px}
+#encoderLab .fit-orders{width:100%;border-collapse:collapse;white-space:nowrap;font:12px var(--code);text-align:right}
+#encoderLab .fit-orders :is(th,td){padding:7px 9px;border-bottom:1px solid var(--border)}
+#encoderLab .fit-orders th{background:var(--wash);font-family:inherit}
+#encoderLab .fit-orders :is(td,th):first-child{text-align:left}
+#encoderLab .fit-orders input[type=range]{vertical-align:middle;accent-color:var(--mark);width:clamp(70px,9vw,130px)}
+#encoderLab .fit-orders output{display:inline-block;min-width:4em}
+#encoderLab .fit-orders tr:hover{background:var(--wash)}
+#encoderLab .fit-test,#encoderLab .fit-guard{font-weight:600;color:var(--ink)}
+#encoderLab .fit-board{overflow-wrap:anywhere}
+#encoderLab .fit-result{margin:16px 0}
+@media(max-width:740px){#encoderLab .fit-plots{grid-template-columns:1fr}}

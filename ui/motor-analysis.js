@@ -15,6 +15,70 @@
     }
     return {mean,sd:Math.sqrt(Math.max(0,m2/(j-i))),lo,hi};
   }
+  // Evaluate every acquired sample. Only the preview uses a min/max envelope.
+  function accuracy(t,y,iq,i,j,rpm){
+    const n=j-i,band=.005*Math.abs(rpm),abs=new Float64Array(n);
+    const bins=Math.min(n,480),envelope=[];
+    let count=0,max=-Infinity,min=Infinity;
+    for(let b=0;b<bins;b++){
+      const start=i+Math.floor(b*n/bins),end=i+Math.floor((b+1)*n/bins);
+      let lo=Infinity,hi=-Infinity;
+      for(let k=start;k<end;k++){
+        const e=y[k]-rpm;
+        lo=Math.min(lo,e);hi=Math.max(hi,e);
+        abs[k-i]=Math.abs(e);
+        if(abs[k-i]<=band)count++;
+      }
+      min=Math.min(min,lo);max=Math.max(max,hi);
+      envelope.push([(t[start]-t[i])*1000,lo,hi]);
+    }
+    abs.sort();
+    const p=.999*(n-1),a=Math.floor(p),peak=abs[n-1];
+    return {n,band,min,max,peak,percent:100*peak/Math.abs(rpm),coverage:100*count/n,
+      p999:abs[a]+(p-a)*(abs[Math.ceil(p)]-abs[a]),iqSd:1000*stats(iq,i,j).sd,
+      lengthMs:1000*(t[j-1]-t[i]),envelope};
+  }
+  // Solve |C(z) G/(jw) Hcurrent Hspeed|=1. Keep the measured PI zero
+  // (or 3.3.0 default) fixed. Beta is deliberately outside the return ratio.
+  function design({target=50,gain=100000,kt,inertia,beta=.85,fc=280,current=800,
+                   kp=.003,ki=.16}={}){
+    const positive=x=>Number.isFinite(x)&&x>0;
+    if(kt!=null||inertia!=null){
+      if(!positive(kt)||!positive(inertia))throw Error("请同时输入正数 Kt 和总惯量 J");
+      gain=60*kt/(tau*inertia);
+    }
+    if(![gain,kp,ki,fc,current,target].every(positive)||!Number.isFinite(beta)||beta<0||beta>1||
+       fc<50||fc>2000||current<20||current>2000||target>=Math.min(current,fc))
+      throw Error("检查增益与频率。目标应低于电流带宽及测速低通，β 范围 0～1");
+    const ts=.0001,w=tau*target,zero=ki/kp,ratio=Math.tan(w/40000)/Math.tan(Math.PI*fc/20000);
+    const lpf=Math.hypot(1-ratio*ratio,2*.707*ratio);
+    const c=Math.hypot(1+zero*ts/2,zero*ts/(2*Math.tan(w*ts/2)));
+    const p=w*Math.hypot(1,target/current)*lpf/(gain*c),i=p*zero;
+    if(!positive(p)||!positive(i)||p>1||i>5)throw Error("推算的 PI 超出参数范围，请核对单位与频率");
+    // Predict tracking separately from the return ratio. Preset weighting
+    // changes the reference path only. Exclude transport delay and saturation.
+    function tracking(f){
+      const w=tau*f,q=Math.tan(w/40000)/Math.tan(Math.PI*fc/20000);
+      const cr=p+i*ts/2,ci=-i*ts/(2*Math.tan(w*ts/2));
+      const amp=Math.hypot(cr,ci)*gain/(w*Math.hypot(1,f/current)*Math.hypot(1-q*q,1.414*q));
+      const phase=Math.atan2(ci,cr)-Math.PI/2-Math.atan(f/current)-Math.atan2(1.414*q,1-q*q);
+      const alpha=ts*zero/(1+ts*zero);
+      const ar=1-(1-alpha)*Math.cos(w*ts),ai=(1-alpha)*Math.sin(w*ts);
+      const filt=Math.hypot(beta*ar+(1-beta)*alpha,beta*ai)/Math.hypot(ar,ai);
+      return filt*amp/Math.hypot(1+amp*Math.cos(phase),amp*Math.sin(phase));
+    }
+    let bandwidth=null;
+    for(let hi=Math.min(0.1,target/10);hi<4500;hi*=1.025){
+      if(tracking(hi)>Math.SQRT1_2)continue;
+      let lo=hi/1.025;
+      for(let j=0;j<18;j++){
+        const mid=(lo+hi)/2;
+        if(tracking(mid)>Math.SQRT1_2)lo=mid;else hi=mid;
+      }
+      bandwidth=hi;break;
+    }
+    return {kp:p,ki:i,zeroHz:zero/tau,gain,beta,target,bandwidth};
+  }
   // Time in seconds. Thresholds are fractions of signed command delta, including braking.
   function step(t,y,i,j,from,to,current=false){
     const d=to-from;
@@ -123,6 +187,8 @@
       const [off,on]=r.on?[prev,r]:[r,prev];
       const change=(a,b)=>a>1e-6?100*(1-b/a):null;
       out.push({rpm:r.rpm,damping:r.damping,off:off.sd,on:on.sd,delta:change(off.sd,on.sd),
+        peakDelta:change(off.acc.peak,on.acc.peak),iqDelta:change(off.acc.iqSd,on.acc.iqSd),
+        peakOff:off.acc.peak,peakOn:on.acc.peak,iqOff:off.acc.iqSd,iqOn:on.acc.iqSd,
         offTime:off.start,onTime:on.start,comp:on.comp,
         changes:off.features.map((f,k)=>change(f.amp,on.features[k].amp))});
       waiting.delete(key);
@@ -146,18 +212,25 @@
       const estimate=(count+1)/(t[j]-t[i]);
       const f=plan.find(h=>Math.abs(h-estimate)<.65);
       if(!f)return;
-      let a=0,b=0,d=0,e=0,n=0;
+      let a=0,b=0,d=0,e=0,u=0,w=0,n=0;
       for(let p=i;p<=j;p++){
         const dt=t[p]-t[i];
         if(dt<.2||dt>=1.7)continue;
         const s=Math.sin(tau*f*dt),co=Math.cos(tau*f*dt);
         a+=(ref[p]-400)*s;b+=(ref[p]-400)*co;
-        d+=(v[p]-400)*s;e+=(v[p]-400)*co;n++;
+        d+=(v[p]-400)*s;e+=(v[p]-400)*co;
+        u+=c[4][p]*s;w+=c[4][p]*co;n++;
       }
       const amp=Math.hypot(a,b)*2/n;
       if(n<1500||!(amp>=18&&amp<=22))return;
       const gain=Math.hypot(d,e)/Math.hypot(a,b);
+      const kp=c[7][i],ki=c[8][i],ts=.0001;
+      const controller=Math.hypot(kp+ki*ts/2,ki*ts/(2*Math.tan(Math.PI*f*ts)));
+      const iqPeak=2*Math.hypot(u,w)/n;
+      const loop=controller*gain*amp/iqPeak;
+      const loopDb=kp>0&&ki>=0&&iqPeak>1e-5&&Number.isFinite(loop)&&loop>0?20*Math.log10(loop):null;
       tones.push({hz:f,gain,db:20*Math.log10(gain),phase:Math.atan2(e*a-d*b,d*a+e*b)*180/Math.PI,
+        loopDb,kp,ki,fc:c[12][i],
         t:t[i],amp,config:[7,8,10,12].map(k=>c[k][i]).join("/")});
     }
     for(let k=0;k<t.length;k++){
@@ -170,35 +243,46 @@
     measure(start,last);
     if(!tones.length)return null;
     const rows=tones.slice(Math.max(0,tones.map(x=>x.hz).lastIndexOf(10)));
-    let hz=null;
+    let hz=null,crossover=null;
     const complete=rows.length===plan.length&&rows.every((r,i)=>r.hz===plan[i]&&
       r.config===rows[0].config&&Math.abs(r.t-rows[0].t-i*2)<.05);
     if(complete){
       for(let i=1;i<rows.length;i++){
         const a=rows[i-1],b=rows[i];
-        if(a.db>-3.0103&&b.db<=-3.0103){
-          hz=a.hz+(b.hz-a.hz)*(-3.0103-a.db)/(b.db-a.db);break;
-        }
+        if(hz==null&&a.db>-3.0103&&b.db<=-3.0103)
+          hz=a.hz+(b.hz-a.hz)*(-3.0103-a.db)/(b.db-a.db);
+        if(crossover==null&&a.loopDb>0&&b.loopDb!=null&&b.loopDb<=0)
+          crossover=a.hz+(b.hz-a.hz)*(-a.loopDb)/(b.loopDb-a.loopDb);
       }
     }
-    return {rows,hz,complete};
+    return {rows,hz,complete,crossover};
   }
   function analyze(c,group){
     const [t,r,v]=c,n=t.length;
     if(n<5||c.some(col=>col.length!==n||!col.every(Number.isFinite)))throw Error("记录过短、缺列或含有无效值");
     if(group===10){
-      const diagnosis=[];
+      const diagnosis=[],steps=[];
       for(let i=0,j;i<n;i=j){
         j=i+1;
         while(j<n&&t[j]>=t[j-1]&&t[j]-t[j-1]<.01&&[1,9,10,11].every(k=>c[k][i]===c[k][j]))j++;
         let a=i;while(a<j&&t[a]-t[i]<.5)a++;
-        if(j-a>=10&&c[11][i]===2&&r[i]!==0&&c[10][i]===3){
-          const raw=stats(c[5],a,j),fit=stats(c[6],a,j),angle=stats(c[7],a,j);
-          diagnosis.push({t:t[a],rpm:r[i],on:c[9][i],raw:raw.sd,fit:fit.sd,span:angle.hi-angle.lo});
+        if(c[11][i]!==2||c[10][i]!==3)continue;
+        if(![0,1].includes(c[9][i]))throw Error("编码器补偿开关无效");
+        const feedback=c[5+c[9][i]];
+        if(i&&r[i]!==r[i-1]&&t[i]>=t[i-1]&&t[i]-t[i-1]<.01&&
+           [9,10,11].every(k=>c[k][i]===c[k][i-1])&&t[j-1]-t[i]>=.02){
+          const m=step(t,feedback,i,j,r[i-1],r[i]);
+          if(m)steps.push({...m,axis:"RPM"});
         }
+        if(j-a>=10&&r[i]!==0){
+          const raw=stats(c[5],a,j),fit=stats(c[6],a,j),angle=stats(c[7],a,j);
+          diagnosis.push({t:t[a],rpm:r[i],on:c[9][i],raw:raw.sd,fit:fit.sd,span:angle.hi-angle.lo,
+            acc:accuracy(t,feedback,c[8],a,j,r[i])});
+        }
+        if(steps.length+diagnosis.length>1000)throw Error("分段过多，请截取单次实验");
       }
       if(!diagnosis.length)throw Error("组 10 需有感速度运行稳态记录");
-      return {group,n,diagnosis,steps:[],steady:[],pairs:[],notes:[]};
+      return {group,n,diagnosis,steps,steady:[],pairs:[],notes:[]};
     }
     const sweep=group===3?bandwidth(c):null;
     if(sweep)return {group,n,steps:[],steady:[],pairs:[],notes:[],sweep};
@@ -234,7 +318,8 @@
         while(k<j&&t[k]-t[i]<.5)k++;
         if(r[i]&&j-k>=5){
           const st=stats(v,k,j);
-          const row={rpm:r[i],start:t[k],...st};
+          const row={rpm:r[i],start:t[k],...st,acc:accuracy(t,v,c[5],k,j,r[i])};
+          if(group===3)row.settings=config.map(a=>c[a][i]).join("/");
           if(group===9){
             Object.assign(row,{on:c[7][i],valid:c[8][i],damping:c[11][i],comp:1000*stats(c[6],k,j).sd});
             if(!row.valid)notes.add("齿槽表无效段不参与对照");
@@ -288,11 +373,47 @@
     if(partial)result.notes.push("只分析当前连续段，最多最近 60 万帧");
     return result;
   }
-  const api={trace,summary,analyze,csv,snapshot,fmt,bandwidth};
+  // Pair only segments with matching recorded conditions. Never stitch signals
+  // at file boundaries or infer a step across independent experiments.
+  function compare(rows,group,direction){
+    const pending=new Map(),out=[];
+    for(const r of rows){
+      if(!r.acc||(group===9&&(!r.valid||!r.features)))continue;
+      const flag=direction?+(r.rpm<0):r.on;
+      if(flag==null)continue;
+      const key=[direction?Math.abs(r.rpm):r.rpm,direction?r.on:"",r.damping,r.settings].join("/");
+      const p=pending.get(key);
+      if(!p||p.flag===flag){pending.set(key,{flag,r});continue;}
+      const [a,b]=flag?[p.r,r]:[r,p.r];
+      out.push({a,b});
+      pending.delete(key);
+    }
+    return out;
+  }
+  function merge(list){
+    if(list.length===1)return list[0];
+    const group=list[0]?.group;
+    if(![3,9,10].includes(group)||list.some(r=>r.group!==group||r.sweep))
+      throw Error("多文件对照请使用同组的稳态 CSV，扫频及电流阶跃请单独打开");
+    const collect=k=>list.flatMap((r,i)=>(r[k]||[]).map(row=>({...row,file:i+1})));
+    const steady=collect("steady"),cycles=collect("cycles");
+    const result={group,n:list.reduce((v,r)=>v+r.n,0),steps:collect("steps"),steady,
+      pairs:group===9?pairs(steady):[],notes:[...new Set(list.flatMap(r=>r.notes))]};
+    if(group===9)Object.assign(result,{cycles,fit:model.identify(cycles)});
+    if(group===10)result.diagnosis=collect("diagnosis");
+    return result;
+  }
+  const api={trace,summary,analyze,csv,snapshot,fmt,bandwidth,design,compare,merge};
   if(typeof module!=="undefined")module.exports=api;
   else if(typeof document!=="undefined")root.MotorAnalysis=api;
   else root.onmessage=async({data})=>{
-    try{root.postMessage(data.file?csv(await data.file.text()):snapshot(data.buf));}
+    try{
+      if(data.files){
+        const list=[];
+        for(const f of data.files)list.push(csv(await f.text()));
+        root.postMessage(merge(list));
+      }else root.postMessage(data.file?csv(await data.file.text()):snapshot(data.buf));
+    }
     catch(e){root.postMessage({error:e.message});}
   };
 })(globalThis);

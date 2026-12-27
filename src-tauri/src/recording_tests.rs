@@ -36,6 +36,36 @@ fn req(eng: &TelemetryEngine, args: Value) -> Value {
 }
 
 #[test]
+fn automatic_export_rejects_stale_segments_but_explicit_history_keeps_its_id() {
+    let temp = Temp::new();
+    let e = temp.engine();
+    e.is_streaming.store(true, Ordering::SeqCst);
+    e.ingest_live_frames(&[vec![11.]], Some(0.01));
+    let first = req(&e, json!({"action":"list"}))["active_id"].clone();
+    let path = temp.0.join("export.csv");
+    fs::write(&path, "untouched").unwrap();
+    let export = |id: &Value, follow: bool| {
+        e.record_action(&json!({"action":"export","id":id,"path":path,"format":"csv","follow":follow}))
+    };
+    e.segment_recording("new".into());
+    assert!(export(&first, true).is_err());
+    e.ingest_live_frames(&[vec![22.], vec![33.]], Some(0.01));
+    let second = req(&e, json!({"action":"list"}))["active_id"].clone();
+    assert_ne!(first, second);
+    assert!(export(&first, true).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "untouched");
+    assert_eq!(export(&second, true).unwrap()["samples"], 2);
+    assert!(fs::read_to_string(&path).unwrap().contains(",33\n"));
+    assert_eq!(export(&first, false).unwrap()["samples"], 1);
+    assert!(fs::read_to_string(&path).unwrap().contains(",11\n"));
+    e.is_streaming.store(false, Ordering::SeqCst);
+    assert_eq!(export(&second, true).unwrap()["samples"], 2);
+    req(&e, json!({"action":"load","id":first}));
+    assert!(export(&second, true).is_err());
+    assert_eq!(export(&first, true).unwrap()["samples"], 1);
+}
+
+#[test]
 fn hidden_channel_frozen_view_still_records_and_triggers() {
     let temp = Temp::new();
     let e = temp.engine();

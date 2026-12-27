@@ -74,7 +74,18 @@ function scopeHelpers(){
     return records.filter(r => [r.name, r.note, r.group, r.source,
       new Date(r.started_ms).toLocaleDateString("zh-CN")].join(" ").toLowerCase().includes(text));
   }
-  return {finite, number, ms, size, escapeHtml, bounds, captureWindow, alignReference, mergeEvents, playbackWindow, formula, subset};
+  function recordStamp(record) {
+    const dt = new Date(record.started_ms);
+    // Use the same local clock as the recording list. The serial number
+    // distinguishes segments created within one millisecond.
+    const pad = (n,width=2) => String(n).padStart(width,"0");
+    return `${dt.getFullYear()}${pad(dt.getMonth()+1)}${pad(dt.getDate())}_${pad(dt.getHours())}${pad(dt.getMinutes())}${pad(dt.getSeconds())}_${pad(dt.getMilliseconds(),3)}_${record.id.split("-").at(-1)}`;
+  }
+  function followId(status, newest) {
+    return status?.active_id || status?.loaded_id || status?.recorded_id ||
+      (!status?.is_streaming && !status?.buffered_frames ? newest?.id : undefined);
+  }
+  return {finite, number, ms, size, escapeHtml, bounds, captureWindow, alignReference, mergeEvents, playbackWindow, formula, subset, recordStamp, followId};
 }
 
 function labMarkup() {
@@ -155,8 +166,10 @@ function labMarkup() {
       </div>
       <small data-el="replayLabel">打开记录后可逐帧查看或按倍速回放。</small>
       <h4>记录库 <span data-el="count"></span></h4>
+      <div class="sl-row"><button data-do="follow">跟随当前段</button><small>点选记录可固定历史段</small></div>
       <div class="sl-row"><input type="search" placeholder="搜索名称、日期、组别或备注" data-el="filter"><button data-do="list">刷新</button><button data-do="import">打开 BIN</button></div>
       <div class="sl-list" data-el="records"></div>
+      <p data-el="recordTarget" aria-live="polite"></p>
       <div data-el="editor" hidden>
         <label>实验名称<input data-el="name" maxlength="100"></label>
         <label>参数与备注<textarea data-el="note" maxlength="4000" rows="3" placeholder="Kp、Ki、负载与试验条件…"></textarea></label>
@@ -164,7 +177,7 @@ function labMarkup() {
         <div class="sl-row"><label>对比通道<select data-el="compareKey"></select></label>
           <button data-do="compare">叠加对比</button></div>
         <p data-el="compareLabel"></p>
-        <div class="sl-row"><button data-do="csv">导出 CSV</button><button data-do="bin">导出原始 BIN</button></div>
+        <div class="sl-row"><button data-do="csv">导出本段 CSV</button><button data-do="bin">导出本段 BIN</button></div>
       </div>
     </section>
     <section data-page="events">
@@ -199,7 +212,7 @@ function labMarkup() {
 function create(options) {
   const {invoke, getProfile, getCursors, onPersist, setRange, onLoad, redraw, showToast} = options;
   const {finite, number, ms, size, escapeHtml:esc, bounds, captureWindow, alignReference,
-    mergeEvents, playbackWindow, formula, subset} = scopeHelpers();
+    mergeEvents, playbackWindow, formula, subset, recordStamp, followId} = scopeHelpers();
   const panel = document.createElement("aside");
   panel.className = "scope-lab";
   panel.setAttribute("aria-label","波形实验室");
@@ -213,6 +226,7 @@ function create(options) {
   let reference, localEvents = [], deviceEvents = [], markers = [], bookmarkCount = -1;
   let channelShape = "", triggers, replayTime, replayTimer, measuring = false;
   let records = [], selectedId, loadedName = "", markerCursor, measureVersion = 0;
+  let pinned = false, selectionVersion = 0;
   let latestTrigger, listVersion = 0, requestVersion = 0, nextPosition = 0;
   const active = name => !panel.hidden && tab === name;
   const selection = () => bounds(view, ui.measureRange.value === "cursors" ? getCursors() : null);
@@ -314,9 +328,15 @@ function create(options) {
     if (vp.bookmark_count && vp.bookmark_count !== bookmarkCount) readEvents(vp.bookmark_count);
     if (replayTime != null && replayTime < minTime()) pause();
   }
-  function status(value, syncInputs = false) {
+  function status(value, syncInputs = false, fromList = false) {
     if (!value) return;
+    const changed = !recorder || ["active_id","recorded_id","loaded_id","segment_seq","is_streaming"]
+      .some(key => recorder[key] !== value[key]);
     recorder = value;
+    if (changed && active("history") && !fromList) {
+      if (!pinned) filter();
+      list().catch(fail);
+    }
     if (!active("record") && !syncInputs) return;
     if (syncInputs) {
       ui.enabled.checked = value.enabled;
@@ -332,6 +352,8 @@ function create(options) {
     ui.recordError.textContent = [value.error, value.dropped_frames ? `未录制 ${value.dropped_frames} 帧` : ""].filter(Boolean).join(" · ");
   }
   function close() {
+    ++selectionVersion;
+    ++listVersion;
     pause();
     panel.hidden = true;
     tab = "";
@@ -339,6 +361,8 @@ function create(options) {
   async function open(name) {
     const next = panel.querySelector(`section[data-page="${name}"]`);
     if (!next) return;
+    const enteringHistory = name === "history" && !active("history");
+    if (enteringHistory || active("history") && name !== "history") clearHistory();
     tab = name;
     panel.hidden = false;
     ui.info.hidden = true;
@@ -362,6 +386,7 @@ function create(options) {
   }
   function reset() {
     ++epoch;
+    clearHistory();
     disarm();
     pause();
     markerCursor = replayTime = latestTrigger = undefined;
@@ -375,6 +400,7 @@ function create(options) {
     refreshEvents();
     updatePosition();
     clearMeasure();
+    if (active("history")) list().catch(fail);
   }
   // Poll the native edge detector on original samples, independent of rendering and decimation.
   function preview() {
@@ -644,34 +670,69 @@ function create(options) {
     if (!item) throw new Error("请先选择实验记录");
     return item;
   }
-  function edit(id) {
+  function clearHistory() {
+    ++selectionVersion;
+    ++listVersion;
+    pinned = false;
+    selectedId = undefined;
+    records = [];
+    ui.filter.value = "";
+    ui.records.innerHTML = "";
+    ui.editor.hidden = true;
+    ui.recordTarget.textContent = "";
+  }
+  function targetLabel() {
+    const item = records.find(r => r.id === selectedId);
+    if (!item) {
+      ui.recordTarget.textContent = ui.filter.value.trim() ? "请点选搜索结果，或跟随当前段。" :
+        "暂无对应录波。可手动选择历史段，或从工作区保存当前缓存。";
+      return;
+    }
+    const mode = pinned ? "固定选择" : recorder?.loaded_id === item.id ? "当前回放" :
+      recorder?.active_id === item.id || recorder?.recorded_id === item.id ? "当前录波" : "最新记录";
+    ui.recordTarget.textContent = `${mode} · ${new Date(item.started_ms).toLocaleString("zh-CN",{hour12:false})} · ${item.group} · ${item.frames} 帧（列表刷新时）`;
+  }
+  function edit(id, manual = false) {
+    if (manual !== pinned || id !== selectedId) ++selectionVersion;
+    pinned = manual;
     selectedId = id;
     ui.editor.hidden = !id;
+    targetLabel();
+    for (const el of ui.records.children) el.setAttribute("aria-pressed", String(el.dataset.id === id));
     if (!id) return;
     const r = current();
     ui.name.value = r.name;
     ui.note.value = r.note;
     ui.compareLabel.textContent = "按相同 CH 编号叠加参考虚线。切组后请核对各通道的含义和单位。";
-    for (const el of ui.records.children) el.setAttribute("aria-pressed", String(el.dataset.id === id));
   }
+  ui.name.oninput = ui.note.oninput = () => {
+    if (!pinned) { pinned = true; ++selectionVersion; targetLabel(); }
+  };
   function filter() {
     const filtered = subset(records,ui.filter.value);
+    const target = pinned ? selectedId : followId(recorder,records[0]);
+    const id = filtered.find(r => r.id === target)?.id;
     ui.count.textContent = `${filtered.length} / ${records.length} 段`;
     ui.records.innerHTML = filtered.map(r =>
-      `<button data-do="edit" data-id="${esc(r.id)}" aria-pressed="${selectedId === r.id}">
+      `<button data-do="edit" data-id="${esc(r.id)}" aria-pressed="${id === r.id}">
         <div><b>${esc(r.name || r.source || "未命名实验")}</b><time>${new Date(r.started_ms).toLocaleString("zh-CN",{hour12:false})}</time></div>
         <small>${r.temporary ? "仅内存 · " : r.id === recorder?.active_id && view?.is_streaming ? "● 录制中 · " : ""}${esc(r.group)} · ${r.channels} 路 · ${ms(r.t_max-r.t_min)} · ${size(r.bytes)}</small>
       </button>`).join("") || "<p>未找到实验记录</p>";
-    if (!filtered.some(r => r.id === selectedId)) edit(filtered[0]?.id);
+    if (id !== selectedId) edit(id);
+    else targetLabel();
   }
   async function list() {
     const version = ++listVersion;
     const data = await rec("list");
     if (version !== listVersion) return;
-    status(data);
+    status(data,false,true);
     records = data.records || [];
     records.sort((a,b) => b.started_ms - a.started_ms);
     filter();
+  }
+  async function follow() {
+    clearHistory();
+    await list();
   }
   async function note() {
     const item = current();
@@ -720,11 +781,14 @@ function create(options) {
     notify(`已打开 ${r.name} · ${result.frames} 帧`);
   }
   async function exportFile(format) {
-    const {name,id} = current();
-    const path = await pickFile(name,format);
-    if (!path) return;
-    await rec("export", {id, path, format});
-    notify(`已导出 ${path}`);
+    const item = current();
+    const version = selectionVersion;
+    const follow = !pinned;
+    const path = await pickFile(`${(item.name || "录波").slice(0,50)}_${recordStamp(item)}`,format);
+    if (!path || !active("history")) return;
+    if (version !== selectionVersion) throw new Error("录波选择已改变，请核对后重新导出");
+    const saved = await rec("export", {id:item.id, path, format, follow});
+    notify(`已导出 ${saved.samples} 帧 · ${path}`);
   }
   async function compare() {
     bounds(view);
@@ -850,7 +914,9 @@ function create(options) {
       if (!reference) throw new Error("请先固定参考波形");
       referenceShift(view.view_t_min - reference.source.t[0]);
     },
-    mark:manualMark, event:focusEvent, edit:el=>edit(el.dataset.id), list, note, compare,
+    mark:manualMark, event:focusEvent,
+    edit:el=>edit(el.dataset.id,el.dataset.id !== followId(recorder,records[0])),
+    follow, list, note, compare,
     load:()=>load(), import:()=>load(true), csv:()=>exportFile("csv"), bin:()=>exportFile("bin"),
     play, back:()=>step(-1), forward:()=>step(1), configure, segment
   };

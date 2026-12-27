@@ -9,7 +9,7 @@ use std::{
 
 const WRITABLE: usize = 31;
 const TOTAL: usize = 45;
-const VERSION: u32 = 30300;
+const VERSION: u32 = 30400;
 static SERIAL: AtomicU32 = AtomicU32::new(1);
 
 fn crc(words: impl Iterator<Item = u32>) -> u32 {
@@ -38,6 +38,46 @@ fn require_ok(flags: u32, tx: u32) -> Result<(), String> {
         _ => "固件未确认本次操作，请重新读取",
     };
     Err(reason.to_owned())
+}
+
+fn fit_frames(version:u32, values:&[f32]) -> Result<(u32,Vec<(u8,f32)>),String> {
+    let modern=version==VERSION;
+    let count=if modern {14}else{4};
+    if !(values.len()==count || (!modern && values.len()==14 && values[4..].iter().all(|&v|v==0.))) {
+        return Err("系数数量与固件不符。高阶补偿需 App 3.4.0".into());
+    }
+    let mut sum=0.;
+    for (ab,n) in values[..count].chunks_exact(2).zip([2.,8.,16.,24.,32.,40.,48.]) {
+        let slope=ab[0].hypot(ab[1])*n;
+        if !slope.is_finite() || slope>1.2 {return Err("单阶斜率超限".into());}
+        sum+=slope;
+    }
+    if sum==0. || sum>2. {return Err("补偿为空或总斜率超限".into());}
+    let wanted=tag(&values[..count]);
+    let first=if modern {0xb0}else{0x78};
+    let mut frames=vec![(first,wanted as f32)];
+    for (i,v) in values[..count].iter().enumerate(){frames.push((first+1+i as u8,*v));}
+    frames.push((first+1+count as u8,(wanted^0x3510a) as f32));
+    Ok((wanted,frames))
+}
+
+fn health_summary(a:&[u32],b:&[u32])->Value{
+    let delta=|i:usize| b[i].wrapping_sub(a[i]);
+    let ms=delta(5);
+    let hz=1000.0*delta(6) as f64 / ms.max(1) as f64;
+    let valid=a[4]&7==7 && b[4]&7==7 && a[11]==0 && b[11]==0;
+    let ok=valid && b[4]>>8==2 && (800..=1200).contains(&ms) && (19000.0..=21000.0).contains(&hz)
+        && delta(8)==0 && delta(9)==0 && delta(10)==0 && a[7]<(1<<21) && b[7]<(1<<21);
+    let detail=format!("采样链路{} · {} ms / {} 帧 / {:.0} Hz · 原始码 {} → {} · 超时 +{} / 野值 +{} / 失效 +{} · 末端连续漏采 {}。仅检查采样，未验证角精度与机械跟随。",
+        if ok {"通过"} else {"异常，请核对停机状态、采样使能和编码器连接"},ms,delta(6),hz,a[7],b[7],delta(8),delta(9),delta(10),b[11]);
+    json!({"version":VERSION,"ok":ok,"detail":detail})
+}
+
+fn cog_pack(v:&[f32])->Result<u32,String>{
+    if v.len()!=2 || !(0.0..=1.0).contains(&v[0]) || !(0.0..=1000.0).contains(&v[1]) {
+        return Err("齿槽比例须为 0～100%，延迟须为 0～1000 µs".into());
+    }
+    Ok((v[0]*1000.).round() as u32*1024+v[1].round() as u32)
 }
 
 // The serial worker remains the sole reader. Never hold TX while waiting for
@@ -71,7 +111,7 @@ impl TelemetryEngine {
             while start.elapsed() < Duration::from_millis(550) {
                 if let Some((epoch, v)) = self.tuning_reply.lock().unwrap().take() {
                     if epoch == ep && v[0] == token && v[1] == 254 && v[2] == page {
-                        if !matches!(v[3], 30100 | 30200 | 30201 | 30202 | VERSION) || v[6] != TOTAL as u32 {
+                        if !matches!(v[3], 30100 | 30200 | 30201 | 30202 | 30300 | VERSION) || v[6] != TOTAL as u32 {
                             return Err("参数协议版本不匹配".into());
                         }
                         return Ok(v);
@@ -80,7 +120,7 @@ impl TelemetryEngine {
                 thread::sleep(Duration::from_millis(3));
             }
         }
-        Err("未收到有效参数应答。请检查 App 3.1 / 3.2 和 USB JustFloat 连接，再重新读取".into())
+        Err("未收到有效参数应答。请检查 App 3.1～3.4 和 USB JustFloat 连接，再重新读取".into())
     }
     fn tune_read(&self, ep: u64) -> Result<(Vec<f32>, u32, u32, u32), String> {
         let token = SERIAL.fetch_add(1, Ordering::Relaxed) % 131070 + 1;
@@ -125,14 +165,70 @@ impl TelemetryEngine {
     }
 
     fn fit_read(&self, ep:u64) -> Result<Vec<u32>,String> {
-        let w=self.trace_page(ep,194).map_err(|_|"请确认已连接 3.3.0 固件和 USB JustFloat")?;
-        if w[3]!=VERSION || w[11]!=(crc(w[7..11].iter().copied()) & 0xffffff) {
-            return Err("编码器参数版本或校验不符".into());
+        let mut w=self.trace_page(ep,194).map_err(|_|"请连接 App 3.3 或 3.4 和 USB JustFloat")?;
+        let mut raw=w[7..11].to_vec();
+        match w[3] {
+            VERSION => for page in 195..=197 {
+                let next=self.trace_page(ep,page)?;
+                if next[3..7]!=w[3..7] || next[11]!=w[11] {
+                    return Err("读取中板端状态已变更，请重新读取".into());
+                }
+                raw.extend_from_slice(&next[7..if page==197 {9}else{11}]);
+            },
+            30300=>{},
+            _=>return Err("编码器参数版本不符".into())
         }
+        if w[11]!=(crc(raw.iter().copied())&0xffffff) || raw.iter().any(|&n|!f32::from_bits(n).is_finite()){
+            return Err("编码器参数校验失败".into());
+        }
+        w.truncate(12);
+        w.extend(raw);
         Ok(w)
+    }
+
+    fn sensor_tools(&self,ep:u64,action:&str,expected:u32,values:&[f32],confirmed:bool)->Result<Value,String>{
+        let page=if action=="selfTest"{198}else{199};
+        let read=|| -> Result<Vec<u32>,String>{
+            let w=self.trace_page(ep,page).map_err(|_|"未收到应答，请确认已连接 App 3.4.0 和 USB JustFloat")?;
+            if w[3]!=VERSION{return Err("该功能需要 3.4.0 固件".into());}
+            Ok(w)
+        };
+        let mut p=read()?;
+        if action=="selfTest" {
+            if p[4]&1==0{return Err("请先停机并退出标定".into());}
+            let id=SERIAL.fetch_add(1,Ordering::Relaxed)%0xffffff+1;
+            self.tune_send(ep,&[(0xc1,id as f32)])?;
+            thread::sleep(Duration::from_millis(850));
+            let mut end=self.trace_page(ep,201)?;
+            for _ in 0..5 {
+                if end[3]==id && end[4]>>8!=1 {break;}
+                thread::sleep(Duration::from_millis(100));
+                end=self.trace_page(ep,201)?;
+            }
+            let start=self.trace_page(ep,200)?;
+            if start[3]!=id || end[3]!=id || !matches!(end[4]>>8,2|3) || start[4]>>8!=end[4]>>8 {
+                return Err("板端未完成本次编码器自检，请核对停机状态后重试".into());
+            }
+            return Ok(health_summary(&start,&end));
+        }
+        if action=="cogApply" {
+            if !confirmed || p[4]&1==0 || p[11]!=expected {return Err("请停机并重新读取齿槽参数".into());}
+            let wanted=cog_pack(values)?;
+            self.tune_send(ep,&[(0xc0,wanted as f32)])?;
+            thread::sleep(Duration::from_millis(25));
+            p=read()?;
+            if p[11]!=wanted || p[4]&1==0 {return Err("板端未确认更新，请重新读取".into());}
+        }
+        if p[5]>1000 || p[6]>1000 || p[5]*1024+p[6]!=p[11]{return Err("齿槽参数回读异常".into());}
+        let friction=if p[8]!=0 && p[4]&2!=0 {Some(p[7] as i32 as f64/1000.)}else{None};
+        Ok(json!({"version":p[3],"stopped":p[4]&1!=0,"valid":p[4]&2!=0,"enabled":p[4]&4!=0,
+            "ratio":p[5] as f64/1000.,"delayUs":p[6],"tag":p[11],"frictionMa":friction}))
     }
     pub fn encoder_fit(&self, ep:u64, action:&str, expected:u32, values:Vec<f32>, confirmed:bool) -> Result<Value,String> {
         let _guard=self.tuning_busy.try_lock().map_err(|_|"设备查询进行中")?;
+        if matches!(action,"selfTest"|"cogRead"|"cogApply") {
+            return self.sensor_tools(ep,action,expected,&values,confirmed);
+        }
         let mut p=self.fit_read(ep)?;
         if action=="startSweep" || action=="cancelSweep" {
             let start=action=="startSweep";
@@ -149,23 +245,21 @@ impl TelemetryEngine {
             let mut wanted=p[11];
             match action {
                 "apply"=>{
-                    if values.len()!=4 || !values.iter().all(|x|x.is_finite()) {return Err("无效拟合".into());}
-                    let a=values[0].hypot(values[1]);let b=values[2].hypot(values[3]);
-                    if a>0.6 || b>0.15 || 2.*a+8.*b>2. || a+b==0. {return Err("拟合超出幅值或斜率限制".into());}
-                    wanted=tag(&values);
-                    frames.push((0x78,wanted as f32));
-                    for (i,v) in values.iter().enumerate(){frames.push((0x79+i as u8,*v));}
-                    frames.push((0x7d,(wanted^0x3510a) as f32));
+                    (wanted,frames)=fit_frames(p[3],&values)?;
                 }
                 "on"=>frames.push((0x7e,1.)),
                 "off"=>frames.push((0x7e,0.)),
                 "reload"=>frames.push((0x7e,2.)),
-                "clear"=>{frames.push((0x7e,3.));wanted=tag(&[0.;4]);}
+                "clear"=>{frames.push((0x7e,3.));wanted=if p[3]==VERSION {tag(&[0.;14])}else{tag(&[0.;4])};}
                 "save"=>{frames.push((0x7e,4.));frames.push((0x7f,(wanted^0x571abc) as f32));}
                 _=>return Err("未知操作".into())
             }
-            self.tune_send(ep,&frames)?;
-            thread::sleep(Duration::from_millis(if action=="save"{120}else{25}));
+            // Each USB burst leaves room for STOP and the status query in the 16-frame FIFO.
+            for (i,part) in frames.chunks(6).enumerate(){
+                if i!=0 { thread::sleep(Duration::from_millis(10)); }
+                self.tune_send(ep,part)?;
+            }
+            thread::sleep(Duration::from_millis(if action=="save"{120}else{40}));
             p=self.fit_read(ep)?;
             if p[6]!=0 || (action!="reload" && p[11]!=wanted) ||
                (action=="save" && p[4]&16==0) ||
@@ -173,8 +267,8 @@ impl TelemetryEngine {
                 return Err(format!("板端未确认操作（{}），请核对停机、标定和系数后重读",p[6]));
             }
         }
-        let c:Vec<_>=p[7..11].iter().map(|&x|f32::from_bits(x)).collect();
-        Ok(json!({"flags":p[4],"seq":p[5],"values":c,"tag":p[11]}))
+        let c:Vec<_>=p[12..].iter().map(|&x|f32::from_bits(x)).collect();
+        Ok(json!({"version":p[3],"flags":p[4],"seq":p[5],"values":c,"tag":p[11]}))
     }
 
     pub fn current_trace(&self, ep: u64, action: &str) -> Result<Value, String> {
@@ -288,7 +382,7 @@ impl TelemetryEngine {
             }
         }
         Ok(
-            json!({"version":match version {VERSION=>"3.3.0",30202=>"3.2.2",30201=>"3.2.1",30200=>"3.2.0",_=>"3.1.0"},"values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
+            json!({"version":match version {VERSION=>"3.4.0",30300=>"3.3.0",30202=>"3.2.2",30201=>"3.2.1",30200=>"3.2.0",_=>"3.1.0"},"values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
         )
     }
 }
@@ -297,6 +391,26 @@ impl TelemetryEngine {
 mod tests {
     use super::*;
     use crate::engine::HybridJustFloatParser;
+    #[test]
+    fn fit_versions_limits_and_health(){
+        let mut v=[0.;14];v[2]=0.02;
+        let legacy=fit_frames(30300,&v).unwrap().1;
+        assert_eq!((legacy.len(),legacy[0].0,legacy[5].0),(6,0x78,0x7d));
+        v[13]=0.003;
+        assert!(fit_frames(30300,&v).is_err());
+        let (hash,frames)=fit_frames(VERSION,&v).unwrap();
+        assert_eq!((frames.len(),frames[0].0,frames[15].0),(16,0xb0,0xbf));
+        assert_eq!(frames[15].1 as u32,hash^0x3510a);
+        v[13]=0.04;assert!(fit_frames(VERSION,&v).is_err());
+        v[13]=f32::NAN;assert!(fit_frames(VERSION,&v).is_err());
+        assert_eq!(cog_pack(&[0.5,420.0]).unwrap(),512420);
+        assert!(cog_pack(&[0.5,1001.0]).is_err());
+        let mut a=[0u32;12];a[4]=7|(2<<8);a[6]=u32::MAX-99;
+        let mut b=a;b[5]=800;b[6]=15900;
+        assert_eq!(health_summary(&a,&b)["ok"],true);
+        b[8]=1;assert_eq!(health_summary(&a,&b)["ok"],false);
+        b[8]=0;b[6]=a[6];assert_eq!(health_summary(&a,&b)["ok"],false);
+    }
     #[test]
     fn trace_interleaved_with_samples() {
         use super::super::HybridJustFloatParser;

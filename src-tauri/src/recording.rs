@@ -816,15 +816,19 @@ impl TelemetryEngine {
         let s = self.recorder.status.lock().unwrap();
         // Keep capture.id internally so that a stopped recording can still
         // receive a bookmark, but do not report a disconnected source as live.
-        let recording = self.is_streaming.load(Ordering::Relaxed)
-            && s.options.enabled
+        let streaming = self.is_streaming.load(Ordering::Relaxed);
+        let recorded = s.options.enabled
             && s.error.is_empty()
             && st.capture.generation == s.generation;
         json!({
             "enabled": s.options.enabled, "limit_mb": s.options.limit_mb, "fixed_hz": s.options.fixed_hz,
             "used_bytes": s.used_bytes, "dir": self.recorder.root,
             "error": s.error, "dropped_frames": s.dropped_frames,
-            "active_id": if recording { st.capture.id.as_str() } else { "" },
+            "active_id": if streaming && recorded { st.capture.id.as_str() } else { "" },
+            "is_streaming": streaming,
+            // Keep the stopped segment identifiable. A buffered but unrecorded
+            // source must never silently resolve to the previous experiment.
+            "recorded_id": if recorded { st.capture.id.as_str() } else { "" },
             "loaded_id": st.capture.loaded,
             "segment_seq": st.segment_seq, "active_epoch": st.active_epoch,
             "full_t_min": st.timestamps.first(), "full_t_max": st.timestamps.last(),
@@ -1126,6 +1130,24 @@ impl TelemetryEngine {
             "load" | "compare" | "export" | "raw" => {
                 let id = key(args, "id")?;
                 rec.finish();
+                if action == "export" && args["follow"] == true {
+                    // Revalidate the automatic selection after the native save
+                    // dialog. An explicit archive selection always uses its ID.
+                    let status = self.recorder_status();
+                    let target = ["active_id", "loaded_id", "recorded_id"]
+                        .iter()
+                        .filter_map(|&key| status[key].as_str())
+                        .find(|value| !value.is_empty());
+                    let matches = match target {
+                        Some(current) => id == current,
+                        None if status["is_streaming"] == false && status["buffered_frames"] == 0 =>
+                            rec.list().first().is_some_and(|info| info.id == id),
+                        None => false,
+                    };
+                    if !matches {
+                        return Err("当前录波已改变，请核对开始时间后重新导出".into());
+                    }
+                }
                 let wave = rec.read_wave(&id)?;
                 match action {
                     "load" => self.load_wave(wave),
