@@ -200,3 +200,4 @@
 .mit-fields label{display:grid;align-items:center;grid-template-columns:minmax(102px,1fr) minmax(64px,1fr) 73px;gap:6px;font-size:12px}
 .mit-fields input{background:var(--paper);color:var(--ink);border:1px solid var(--border);border-radius:3px;padding:0 6px;height:28px;min-width:0;font:13px var(--code)}
 .mit-panel small{color:var(--text-secondary);font-size:12px;line-height:1.5}
+@media(max-height:780px){.wb-tile .mit-panel{gap:5px;padding:7px}.mit-fields{gap:4px}}

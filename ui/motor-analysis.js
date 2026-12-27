@@ -309,9 +309,38 @@
       notes:["识别运行中连续采样的目标变化。跳过初始片段、停机和 ≥10 ms 断点。时间从目标变化开始，包含轨迹规划。",
         "调节时间要求保持在误差带内至段末且至少 50 ms。末段到位 50 ms 后，取末尾最多 100 ms 计算静差与抖动。未满足显示 —。"]};
   }
+  // 只统计固件阶段 3 的连续采样，不把等待期、停机或丢帧前后的样本拼成一次试验。
+  function mitRuns(c){
+    const [t,q,x,v,w,kp,kd,ff,torque,cmd,iq,kt,phase]=c;
+    if(c.length!==13||phase.some(s=>!Number.isInteger(s)||s<0||s>5))
+      throw Error("请核对 MIT 组 12 通道顺序和阶段");
+    const runs=[];
+    for(let i=0,j;i<t.length;i=j){
+      j=i+1;
+      if(phase[i]!==3)continue;
+      const r={start:t[i],q:q[i],v:v[i],kp:kp[i],kd:kd[i],ff:ff[i],kt:kt[i],
+        position:0,speed:0,request:0,limit:0,current:0};
+      if(!(r.kt>0))throw Error("MIT 输出段缺少有效 Kt");
+      while(j<t.length&&phase[j]===3&&t[j]>=t[j-1]&&t[j]-t[j-1]<.01)j++;
+      for(let k=i;k<j;k++){
+        r.position=Math.max(r.position,Math.abs(q[k]-x[k]));
+        r.speed=Math.max(r.speed,Math.abs(w[k]));
+        r.request=Math.max(r.request,Math.abs(torque[k]));
+        r.limit=Math.max(r.limit,Math.abs(cmd[k]));
+        r.current=Math.max(r.current,Math.abs(iq[k]));
+      }
+      r.span=(t[j-1]-t[i])*1000;
+      r.end=j===t.length||t[j]<t[j-1]||t[j]-t[j-1]>=.01?"截断":
+        phase[j]===5?"保护":phase[j]===4?"到期":"中断";
+      runs.push(r);
+      if(runs.length>1000)throw Error("MIT 片段过多，请缩小选区");
+    }
+    return {group:12,n:t.length,runs,notes:["仅统计阶段 3 的连续采样，间隔达到 10 ms 时分段。时长按片段首末采样计算。力矩列为限流前请求值，电流列为绝对峰值。"]};
+  }
   function analyze(c,group){
     const [t,r,v]=c,n=t.length;
     if(n<5||c.some(col=>col.length!==n||!col.every(Number.isFinite)))throw Error("记录过短、缺列或含有无效值");
+    if(group===12)return mitRuns(c);
     if(group===11)return position(c);
     if(group===10){
       const diagnosis=[],steps=[];
@@ -405,7 +434,9 @@
     }
     if(h.length===13&&h[0]==="time_s"&&h[2].includes("原始机械角")&&h[6].includes("修正转速"))group=10;
     if(h.length===13&&h[0]==="time_s"&&h[1].includes("目标位置")&&h[2].includes("规划位置")&&h[12].includes("位置状态"))group=11;
-    if(!group)throw Error("请选择默认通道名的位置诊断、速度环、齿槽对照、编码器诊断或 20 kHz 阶跃 CSV");
+    if(h.length===13&&h[0]==="time_s"&&h[1].includes("目标位置")&&h[2].includes("反馈位置")&&
+       h[8].includes("请求力矩")&&h[11].includes("力矩常数")&&h[12].includes("MIT 阶段"))group=12;
+    if(!group)throw Error("请选择默认通道名的 MIT 阻抗、位置诊断、速度环、齿槽对照、编码器诊断或 20 kHz 阶跃 CSV");
     const c=h.map(()=>new Float64Array(lines.length));
     for(let k=0;k<lines.length;k++){
       const cells=lines[k].split(",");
@@ -420,7 +451,7 @@
   }
   function snapshot(buf){
     const [group,partial]=new Uint32Array(buf,0,2),n=(buf.byteLength-8)/56;
-    if(![3,9,10,11].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
+    if(![3,9,10,11,12].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
     const cols=[new Float64Array(buf,8,n)];
     for(let k=0;k<12;k++)cols.push(new Float32Array(buf,8+n*(8+4*k),n));
     const result=analyze(cols,group);

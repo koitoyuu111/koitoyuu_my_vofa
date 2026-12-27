@@ -1117,7 +1117,7 @@ impl TelemetryEngine {
         let profile = self.profile.read().unwrap();
         let group: u32 = match profile.operating_mode.as_str() {
             "grp_3" => 3, "grp_9" => 9, "grp_10" => 10, "grp_11" => 11, "grp_12" => 12,
-            _ => return Err("请在速度环、齿槽对照、编码器诊断或位置诊断组读取，或直接选择 CSV".into()),
+            _ => return Err("请在速度环、齿槽对照、编码器诊断、位置诊断或 MIT 阻抗组读取，或直接选择 CSV".into()),
         };
         let st = self.store.read().unwrap();
         let n = st.timestamps.len();

@@ -194,6 +194,8 @@
   function instructions(){
     add("h3","阶跃响应");
     add("p","电流组读回 20 kHz 捕获后，曲线下方自动显示指标。这里也可打开已保存的阶跃 CSV。");
+    add("h3","MIT 阻抗");
+    add("p","读取组 12 或默认通道名 CSV，按阶段 3 分段查看目标、增益和各项峰值。");
     add("h3","位置伺服");
     add("p","组 11 先录一段保持，再发相对阶跃或三次往返。读取当前组或选择单份全通道位置诊断 CSV。");
     add("h3","速度与机械阶次");
@@ -205,9 +207,20 @@
   }
   function render(z,name){
     body.replaceChildren();
-    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",9:"齿槽对照",10:"编码器诊断",11:"位置诊断"})[z.group];
+    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",9:"齿槽对照",10:"编码器诊断",11:"位置诊断",12:"MIT 阻抗"})[z.group];
     report=status.textContent+"\n"+z.notes.join("\n")+"\n";
     window.EncoderLab.update(z);
+    if(z.group===12){
+      for(const note of z.notes)add("p",note);
+      if(!z.runs.length){add("p","未找到 MIT 输出段，请确认组 12 的 CH11 含阶段 3。");return;}
+      const f4=x=>fmt(x,4);
+      table("MIT 单次试验 · 目标与增益",["起点 s","q rad","v rad/s","Kp","Kd","前馈 N·m","Kt N·m/A"],
+        z.runs.map(r=>[r.start,r.q,r.v,r.kp,r.kd,r.ff,r.kt].map(f4)));
+      table("输出段 · 绝对峰值",["起点 s","采样跨度 ms","位置误差 rad","速度 rad/s","请求 N·m","目标 Iq A","实测 Iq A","结束"],
+        z.runs.map(r=>[...[r.start,r.span,r.position,r.speed,r.request,r.limit,r.current].map(f4),r.end]));
+      get("[data-copy]").disabled=false;
+      return;
+    }
     if(z.group===11){
       const f3=x=>fmt(x,3);
       for(const n of z.notes)add("p",n);

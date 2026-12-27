@@ -166,7 +166,7 @@
     const legacy=k=>k==="custom_8"||k==="custom_9"||k==="custom_10"||k==="custom_11"||k==="custom_12";
     if(!legacy(profile.operating_mode)&&!Object.keys(store).some(k=>owned(k)&&legacy(k.split(".")[2]))&&
        !(config.items?.[8]?.channels?.length<12)&&!(config.items?.[9]?.channels?.length<12)&&
-       !(config.builtinCount===12&&config.items?.[12])&&!(config.items?.[12]?.channels?.length<12)&&
+       config.builtinCount!==12&&!(config.items?.[12]?.channels?.length<12)&&
        !(config.builtinCount===11&&config.items?.[11])&&!(config.items?.[11]?.channels?.length<12)&&
        !(config.builtinCount===10&&config.items?.[10])&&!(config.items?.[10]?.channels?.length<12)&&
        !(config.builtinCount===9&&config.items?.[9])&&!(config.builtinCount===8&&config.items?.[8]))return false;
