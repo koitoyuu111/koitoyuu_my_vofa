@@ -964,11 +964,18 @@
           const unit = meta ? meta.unit : "";
           const col = meta ? meta.color : "#38BDF8";
           const v = vals[k];
-          const vs = Number.isFinite(v) ? esc(meta?.enum_map?.[v]?.label??window.CurveProbe.fmt(v,meta?.decimals)) : "--";
+          let hint="";
+          if(prof?.operating_mode==="grp_5"){
+            const stage=vals.CH6;
+            if(Number.isFinite(stage)&&(!Number.isInteger(stage)||stage<50||stage>55))hint="核对固件与组号";
+            else if(k==="CH1"&&v===-1)hint="编码器无效";
+            else if(k==="CH2"&&v===-4)hint="暂无对照";
+          }
+          const vs = hint||(Number.isFinite(v) ? esc(meta?.enum_map?.[v]?.label??window.CurveProbe.fmt(v,meta?.decimals)) : "--");
           const off=deps.scopeGroup.muted()[k];
           return `<div data-telemetry="${esc(k)}" title="右键跨图隐藏或恢复" class="wb-val-item ${off?"signal-off":""}">
             <div class="wb-val-lbl"><i style="background:${esc(col)}"></i><span>${esc(name)}</span></div>
-            <div class="wb-val-num mono">${vs}<small>${esc(unit)}</small></div>
+            <div class="wb-val-num mono">${vs}<small>${hint?"":esc(unit)}</small></div>
           </div>`;
         })
         .join("");

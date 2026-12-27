@@ -74,9 +74,9 @@
 
   // 11 个 VOFA 显示组（与 Moto.c 中 Moto_VOFA_BuildFrame() 的 switch(vofa_grp) 完全一致）
   const SMO_STAGE = {
-          50:{label:"停机 / 校零",color:"#888"},51:{label:"I/F 强拖",color:"#d58c26"},
-          52:{label:"SMO 接管",color:"#098"},53:{label:"编码器对照",color:"#4286cb"},
-          54:{label:"观测关闭",color:"#888"},55:{label:"其他模式",color:"#888"}};
+          50:{label:"停机 / 校零",color:"#888888"},51:{label:"I/F 强拖",color:"#d58c26"},
+          52:{label:"SMO 接管",color:"#009988"},53:{label:"编码器对照",color:"#4286cb"},
+          54:{label:"观测关闭",color:"#888888"},55:{label:"其他模式",color:"#888888"}};
   const VOFA_GROUPS = [
     {
       id: 0,
@@ -527,8 +527,8 @@
     { id: 0x67, symbol: "CMD_SL_CLOSE", name: "手动切入 SMO 闭环", defVal: 1 },
     { id: 0x68, symbol: "CMD_IF_IQ", name: "I/F q轴电流 A", defVal: 0.45 },
     { id: 0x69, symbol: "CMD_IF_ACC", name: "I/F 升频斜率 rpm/s", defVal: 20 },
-    { id: 0x6A, symbol: "CMD_PLL_KP", name: "SMO PLL Kp", defVal: 120 },
-    { id: 0x6B, symbol: "CMD_PLL_KI", name: "SMO PLL Ki", defVal: 3600 },
+    { id: 0x6A, symbol: "CMD_PLL_KP", name: "SMO PLL Kp", defVal: 58.8 },
+    { id: 0x6B, symbol: "CMD_PLL_KI", name: "SMO PLL Ki", defVal: 5240 },
     { id: 0x6C, symbol: "CMD_SL_AUTO", name: "无感自动切换开关 (0/1)", defVal: 1 },
     { id: 0x6D, symbol: "CMD_VOFA_LINK", name: "上行链路（R2 仅 USB）", defVal: 1 },
     { id: 0x6E, symbol: "CMD_STATUS_QUERY", name: "查询模式及运行状态", defVal: 1 },

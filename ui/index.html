@@ -500,7 +500,7 @@
                     <option value="2">组2: 电流环整定 (Id,Iq / tgt / Ud,Uq / |U| / Kp,Ki / Ia,Ib,Ic)</option>
                     <option value="3" selected>组3: 速度环整定 (spd_tgt / rpm / spd_ref / Iq_tgt,Iq / |U| / lpf)</option>
                     <option value="4">组4: 位置环整定 (pos_tgt,ref / th_enc / pos_err / rpm / Iq / Mode,State)</option>
-                    <option value="5">组5: 无感 SMO (smo_th / wt / err / smo_rpm,rpm / E_mag / pll / lock)</option>
+                    <option value="5">组5: 无感 SMO (观测电角 / 编码器电角 / 电角差 / 估速 / 实速 / 反电势 / 阶段)</option>
                     <option value="6">组6: 零点校准 (theta_off / dir / calib_ok,res / ang_diff / Id,Iq)</option>
                     <option value="7">组7: 齿槽标定 (cog_st / bad / raw,amp,comp / bin,cov / pos_err)</option>
                     <option value="8">组8: 参数辨识 (idn_st / res / Id,Iq / Ud,Uq / Rs,Ls / V1,V2 / i_ref / cnt)</option>
@@ -648,12 +648,12 @@
                   </div>
                   <div class="foc-param-item">
                     <span class="tb-label">PLL Kp (0x6A)</span>
-                    <input type="number" id="focInpPllKp" class="mono" value="120" step="10" />
+                    <input type="number" id="focInpPllKp" class="mono" value="58.8" step="0.1" />
                     <button class="btn" data-foc-send-input="focInpPllKp" data-foc-cmd="6A" data-foc-label="PLL Kp">设</button>
                   </div>
                   <div class="foc-param-item">
                     <span class="tb-label">PLL Ki (0x6B)</span>
-                    <input type="number" id="focInpPllKi" class="mono" value="3600" step="200" />
+                    <input type="number" id="focInpPllKi" class="mono" value="5240" step="10" />
                     <button class="btn" data-foc-send-input="focInpPllKi" data-foc-cmd="6B" data-foc-label="PLL Ki">设</button>
                   </div>
                 </div>

@@ -46,3 +46,10 @@ test("旧版组 5 迁移保留用户配色与命名，接管后仍有独立实�
  assert.equal(p.status_decode.state_enum_map[52].label,"SMO 接管");
  assert.deepEqual(p.channels.slice(0,5).map(c=>c.plot_id),["plot_1","plot_1","plot_2","plot_3","plot_3"]);
 });
+
+test("组 5 预设提供六位状态色，PLL 默认值与固件一致",()=>{
+ const g=Foc4310.GROUPS[5];
+ for(const item of Object.values(g.stateEnum))assert.match(item.color,/^#[a-f0-9]{6}$/i);
+ assert.equal(Foc4310.CMD_CATALOG.find(c=>c.id===0x6a).defVal,58.8);
+ assert.equal(Foc4310.CMD_CATALOG.find(c=>c.id===0x6b).defVal,5240);
+});

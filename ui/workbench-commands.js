@@ -628,7 +628,7 @@
   }
   function stepOf(c){
     if(!c?.range)return 1;
-    return ({0x46:.0001,0x47:.001,0x41:.001,0x40:.01,0x14:.001})[c.id]??(c.range[1]<=5?.01:1);
+    return ({0x46:.0001,0x47:.001,0x41:.001,0x40:.01,0x14:.001,0x6A:.1})[c.id]??(c.range[1]<=5?.01:1);
   }
   function seed(id,title,unit,follow){
     const c=lookup(id);
