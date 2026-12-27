@@ -159,3 +159,7 @@
 .servo-panel .sv-motion input{flex:1;min-width:56px}
 .servo-panel [role=status],.servo-panel small{font-size:11px;line-height:1.5;color:var(--text-secondary)}
 .servo-panel [data-stop]{color:#ba4337;border-color:#c85a4b}
+.position-rail{display:grid;grid-template-columns:auto 1fr auto;align-items:center;grid-column:1/-1;flex:1 0 100%;width:100%;min-width:0;gap:0 4px;font:11px var(--code);color:var(--text-secondary)}
+.position-rail small,.servo-panel .position-rail small{font:11px/1.35 var(--code);text-align:center;color:var(--accent)}
+.position-rail input[type=range],.servo-panel .sv-motion .position-rail input[type=range],.cmd-fields .position-rail input[type=range]{grid-column:1/-1;width:100%;min-width:0;height:22px;margin:0;padding:0;background:transparent;accent-color:var(--accent);border:0;cursor:pointer;touch-action:none}
+.position-rail input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}

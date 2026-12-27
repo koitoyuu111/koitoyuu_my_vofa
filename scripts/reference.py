@@ -18,9 +18,13 @@ def generate(app):
     hardware = app / "koitoyuu_FOC_4310/MDK-ARM/Hardware"
     version = json.loads((ROOT/"package.json").read_text("utf8"))["version"]
     protocol = (hardware/"vofa.h").read_text("utf8")
-    if int(re.search(r"KOITOYUU_APP_VERSION\s+(\d+)u", protocol)[1]) != sum(
-            int(n)*100**i for i, n in enumerate(reversed(version.split(".")))):
-        raise ValueError("上位机和参考固件版本不同")
+    # 桌面补丁号可独立升级，参考固件的版本码与调参协议核对。
+    fw = int(re.search(r"KOITOYUU_APP_VERSION\s+(\d+)u", protocol)[1])
+    tuning = (ROOT/"src-tauri/src/tuning.rs").read_text("utf8")
+    supported = re.search(r"const VERSION\s*:\s*u32\s*=\s*(\d+)", tuning)
+    if not supported or fw != int(supported[1]):
+        raise ValueError("参考固件与上位机支持的协议版本不同")
+    reference = f"桌面端 {version}，参考 4310 App {fw//10000}.{fw//100%100}.{fw%100}（版本码 {fw}）。"
     groups, commands, fields = json.loads(subprocess.check_output(["node", "-e",
         'global.window=global;require("./ui/foc4310.js");require("./ui/workbench-commands.js");'
         'require("./ui/tune-list.js");console.log(JSON.stringify([Foc4310.GROUPS,WorkbenchCommands.catalog,TuneList]))'
@@ -30,7 +34,7 @@ def generate(app):
     keys = "VF IF CUR SPD POS SL CALIB COG IDENTIFY COMPARE ENCFIT SERVO".split()
     if len(groups) != len(keys) or set(cases) != set(keys):
         raise ValueError("请核对上报组与固件分支")
-    pages = [f"# 4310 上报通道速查 · {version}",
+    pages = [f"# 4310 上报通道速查 · {version}", reference,
              "按上位机原始组和固件 Moto.c 对照。每帧 12 个小端 float32 加 00 00 80 7F，共 52 字节。先确认上报组，再按 CH 编号找信号。仅改名不会改变槽位或单位换算。组 4 使用弧度，组 11 的位置使用度。组 5 CH2 随状态切换含义。"]
     for group, key in zip(groups, keys):
         entries = re.findall(r"ch\[(\d+)\]\s*=\s*([^;]+);", cases[key])
@@ -41,7 +45,7 @@ def generate(app):
         rows = [(f"CH{i}", c[0], c[1], c[2], "`" + " ".join(expr.split()) + "`")
                 for c, (i, expr) in zip(group["channels"], entries)]
         pages.append(table(["槽位", "名称", "别名", "单位", "固件取值"], rows))
-    cmd = [f"# 4310 固件指令速查 · {version}",
+    cmd = [f"# 4310 固件指令速查 · {version}", reference,
            f"工作台指令库有 {len(commands)} 条，按指令号、名称或宏名搜索。模板是编码说明，发送时机由控件配置决定。0x31 切换数据组，0x58 切换模式，使能另用 0x01。停止 0x02，急停 0xFF 锁存。状态与实际目标请回读确认。",
            "## 帧与自定义占位符",
            "标准下行 FF FE、命令号、float32 小端数值共 7 字节。固定动作也携带四字节参数。端口写入成功不保证固件执行。请勿把查询、解锁、标定、运动、保存或擦除混作普通数值发送。",

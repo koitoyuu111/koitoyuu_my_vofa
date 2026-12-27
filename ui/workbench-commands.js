@@ -72,7 +72,7 @@
     if(id===0x57){
       const wire=Math.fround(value);
       const v=position(wire,Math.abs(wire)>Math.fround(Math.fround(2*Math.PI)+0.01)?"°":"rad");
-      if(!window.confirm("目标机械角 "+(v*180/Math.PI).toFixed(3)+"°（"+v.toFixed(6)+" rad）\n0x57 可切入位置模式，运行中可能立即运动。确认发送？")) return false;
+      if(!window.confirm("单圈绝对目标 "+(v*180/Math.PI).toFixed(3)+"°（"+v.toFixed(6)+" rad）\n将沿最短路径到达此角度，输入值不是相对增量。\n0x57 可切入位置模式，停机时可预装，运行中可能立即运动。确认发送？")) return false;
     }
     if(caution.has(id) && !window.confirm(c.name+" · "+c.hex+"\n"+c.hint+"\n确认发送？")) return false;
     if (c?.query && api.diag) return id===110?api.diag.queryBasic():api.diag.queryHardware();
@@ -134,6 +134,64 @@
     const span=unit==="°"?360:2*Math.PI;
     const x=value%span;
     return (x<0?x+span:x)*(2*Math.PI/span);
+  }
+
+  // 数字框保留精确输入。滑块用度，绝对单圈以外的指令只能由原按钮提交。
+  function angleRange(id, degrees){
+    if(id===0x57)return [0,360,0.1,"单圈绝对角"];
+    if(id===0xd4)return [-5760,5760,1,"多圈绝对角"];
+    if(id===0xd5 && Math.abs(degrees)>90)return [-5760,5760,1,"相对增量"];
+    return [-90,90,0.1,id===0xd5?"相对增量":"往返偏移"];
+  }
+  function angleSlider(host,input,mode,unit,session,submit){
+    const box=document.createElement("div");
+    box.className="position-rail";
+    box.innerHTML='<span></span><small></small><span></span><input type="range">';
+    const [lo,hint,hi,bar]=box.children;
+    host.append(box);
+    let gesture=null;
+    function describe(){
+      bar.setAttribute("aria-valuetext",bar.value+"°");
+      hint.textContent=bar.value+"° · "+(mode()===0x57?"松手确认":"按钮确认");
+    }
+    function sync(){
+      const id=mode(), value=input.valueAsNumber;
+      const degrees=unit()==="rad"?value*180/Math.PI:value;
+      const [min,max,step,name]=angleRange(id,degrees);
+      const single=id===0x57;
+      const shown=single && (degrees<0 || degrees>360)?(degrees%360+360)%360:degrees;
+      Object.assign(bar,{min,max,step,value:Number.isFinite(shown)?shown:0});
+      bar.setAttribute("aria-label",name+"滑块（度）");
+      lo.textContent=min+"°";hi.textContent=max+"°";
+      describe();
+      if(!Number.isFinite(value))hint.textContent="请设置角度";
+    }
+    function cancel(){gesture=null;}
+    bar.onpointerdown=e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      gesture={pointer:e.pointerId,id:mode(),unit:unit(),session:session(),changed:false};
+      bar.setPointerCapture(e.pointerId);
+    };
+    bar.onpointercancel=bar.onlostpointercapture=bar.onblur=cancel;
+    bar.onkeydown=cancel;
+    bar.oninput=()=>{
+      const v=bar.valueAsNumber;
+      input.value=unit()==="rad"?String(+(v*Math.PI/180).toPrecision(12)):bar.value;
+      describe();
+      if(gesture)gesture.changed=true;
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    bar.onpointerup=e=>{
+      const g=gesture;
+      cancel();
+      if(!g?.changed||g.pointer!==e.pointerId||g.id!==0x57||mode()!==g.id||unit()!==g.unit||
+         session()!==g.session||!box.isConnected||document.hidden||!box.getClientRects().length)return;
+      // 复用原按钮确认、弧度换算与发送链。键盘 change 和失焦不进入这里。
+      submit();
+    };
+    input.addEventListener("input",()=>{if(!gesture)sync();});
+    sync();
+    return ()=>{cancel();sync();};
   }
 
   function inputs(container,plan,values) {
@@ -396,7 +454,7 @@
     }
     body.append(fields);
     const input=fields.querySelector("input");
-    let pick,angle,dirty=false,gesture,idleTimer;
+    let pick,angle,updateAngle,dirty=false,gesture,idleTimer;
     let edited=!!draft;
     function remember(){
       edited=true;
@@ -466,7 +524,7 @@
       let last=draft?.unit||"°";angle.value=last;
       angle.onchange=()=>{
         if(Number.isFinite(input.valueAsNumber))input.value=String(Number((input.valueAsNumber*(last==="°"?Math.PI/180:180/Math.PI)).toPrecision(12)));
-        last=angle.value;remember();refresh();
+        last=angle.value;updateAngle?.();remember();refresh();
       };
       fields.append(angle);
     }else if(tile.unit&&tile.kind==="number"){
@@ -487,6 +545,7 @@
         if(v===n.valueAsNumber||!Number.isFinite(v))return;
         n.value=String(v);
         if(pick)pick.value=n.value;
+        updateAngle?.();
         remember();
         const bytes=refresh();
         if(tile.spin&&bytes)deliver(bytes,true);
@@ -505,6 +564,10 @@
     }
     fields.oninput=()=>{remember();refresh();};
     send.onclick=()=>{cancel();const b=refresh();if(b)deliver(b);};
+    if(input&&tile.kind==="number"&&tile.template===c?.template&&
+        (angle||[0xd4,0xd5,0xd6].includes(tile.source))){
+      updateAngle=angleSlider(fields,input,()=>angle?0x57:tile.source,()=>angle?.value||"°",session,()=>send.click());
+    }
     if(tile.color)send.style.borderLeft="5px solid "+tile.color;
     if(!compact&&tile.h<=1.25)body.classList.add("cmd-short");
     if(tile.kind==="button")send.classList.add("cmd-fixed");
@@ -577,6 +640,6 @@
       [9,"位置环",group===11?11:4],[0x66,"无感",5],[0x54,"一键标定",6]].map(([id,label,g])=>seed(id,label,"",g));
     return (panels[group]||[]).map(([id,label,unit])=>seed(id,label,unit));
   }
-  window.WorkbenchCommands={catalog,parse,encode,fmt,validate,dispatch,transmit,position,editor,attach,seed,defaults,histogram,rateSender,checkAuto,monitors,panels};
+  window.WorkbenchCommands={catalog,parse,encode,fmt,validate,dispatch,transmit,position,angleRange,angleSlider,editor,attach,seed,defaults,histogram,rateSender,checkAuto,monitors,panels};
 })();
 

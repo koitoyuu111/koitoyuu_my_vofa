@@ -39,6 +39,19 @@
       '<div class="sv-line"><button class="btn btn-primary" data-send>确认目标</button><button class="btn" data-stop>停止</button><button class="btn" data-lab>性能分析</button></div>'+
       '<small>多圈以使能时为第 0 圈。相对和往返基于当前目标。组 11 到位后可测，断开连接不会停止运动。</small>';
     const $=s=>body.querySelector(s), status=$('[role=status]'), apply=$('[data-apply]');
+    const mode=$(".sv-motion select"), target=$(".sv-motion input");
+    const modeId=()=>Number(mode.value);
+    const updateAngle=window.WorkbenchCommands.angleSlider($(".sv-motion"),target,modeId,()=>"°",
+      ()=>api.session?.()??epoch,()=> $("[data-send]").click());
+    // 单圈目标不应在切到相对运动后变成同样大小的增量。
+    const drafts=new Map();
+    let previous=modeId();
+    mode.onchange=()=>{
+      drafts.set(previous,target.value);
+      previous=modeId();
+      target.value=drafts.get(previous)??(previous===0xd4?"":"5");
+      updateAngle();
+    };
     const fields=["Kp · RPM/rad","限速 · RPM","加速度 · RPM/s","速度前馈","轨迹","位置模式补偿"].map((title,i)=>{
       const label=document.createElement("label");label.textContent=title;
       const field=document.createElement(i<4?"input":"select");
@@ -79,12 +92,13 @@
     $("[data-lab]").onclick=()=>document.getElementById("wbMotorLab").click();
     $("[data-stop]").onclick=()=>api.send(2,0,"停止");
     $("[data-send]").onclick=async()=>{
-      const id=Number($(".sv-motion select").value),v=$(".sv-motion input").valueAsNumber;
+      const id=modeId(),v=target.valueAsNumber;
       if(!Number.isFinite(v))return api.toast("请输入角度");
       if(id===87)return window.WorkbenchCommands.dispatch(id,window.WorkbenchCommands.position(v,"°"),api);
       try{if(await motion(epoch,id,v,api.toast))sync();}catch(e){status.textContent=String(e);}
     };
     const entry={body,reset(){
+      updateAngle();
       seq++;board=null;apply.disabled=true;
       fields.forEach(e=>e.value="");
       status.textContent="连接后读取板端参数";

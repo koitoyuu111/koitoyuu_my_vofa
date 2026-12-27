@@ -4,6 +4,43 @@ require("../ui/foc4310.js");
 require("../ui/workbench-commands.js");
 require("../ui/servo.js");
 const M=require("../ui/motor-analysis.js"),W=WorkbenchCommands;
+test("angle ranges keep single-turn degrees separate from signed travel",()=>{
+  assert.deepEqual(W.angleRange(0x57,0).slice(0,3),[0,360,.1]);
+  assert.deepEqual(W.angleRange(0xd4,0).slice(0,2),[-5760,5760]);
+  assert.deepEqual(W.angleRange(0xd5,-5).slice(0,2),[-90,90]);
+  assert.deepEqual(W.angleRange(0xd5,-120).slice(0,2),[-5760,5760]);
+  assert.deepEqual(W.angleRange(0xd6,0).slice(0,2),[-90,90]);
+  assert.equal(W.position(360,"°"),0);
+  assert.equal(W.position(-90,"°"),1.5*Math.PI);
+});
+test("slider release only requests single-turn confirmation once in the same session",()=>{
+  const bar={setAttribute(){},setPointerCapture(){},get valueAsNumber(){return Number(this.value);}};
+  const box={children:[{},{},{},bar],getClientRects:()=>[{}],isConnected:true};
+  const input={value:"0",get valueAsNumber(){return Number(this.value);},addEventListener(){},dispatchEvent(){}};
+  const old=global.document;
+  global.document={createElement:()=>box,hidden:false};
+  try{
+    let id=0x57, unit="°", session=1, clicks=0;
+    const sync=W.angleSlider({append(){}},input,()=>id,()=>unit,()=>session,()=>clicks++);
+    const e={pointerId:1,isPrimary:true,button:0};
+    function drag(){
+      bar.onpointerdown(e);
+      for(const v of [45,60,90]){bar.value=String(v);bar.oninput();}
+    }
+    drag();assert.equal(input.value,"90");assert.equal(clicks,0);
+    bar.onpointerup(e);bar.onpointerup(e);assert.equal(clicks,1);
+    drag();session++;bar.onpointerup(e);
+    drag();bar.onpointercancel();bar.onpointerup(e);
+    drag();bar.onblur();bar.onpointerup(e);
+    drag();box.isConnected=false;bar.onpointerup(e);box.isConnected=true;
+    bar.onkeydown();bar.oninput();bar.onpointerup(e);
+    assert.equal(clicks,1);
+    unit="rad";drag();assert.ok(Math.abs(input.valueAsNumber-Math.PI/2)<1e-9);
+    sync();bar.onpointerup(e);
+    for(id of [0xd4,0xd5,0xd6]){sync();drag();bar.onpointerup(e);}
+    assert.equal(clicks,1);
+  }finally{global.document=old;}
+});
 function record(){
   const header=["time_s",...Foc4310.GROUPS[11].channels.map(c=>c[0]+" ("+c[2]+")")];
   const rows=[header];

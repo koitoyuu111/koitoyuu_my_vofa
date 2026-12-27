@@ -1,10 +1,10 @@
-# Koitoyuu Scope · Windows x64 · 3.5.1
+# Koitoyuu Scope · Windows x64 · 3.5.2
 
 4310 预设含 12 组，每帧上报其中一组的 12 路数据。配套 App 3.5.1。便携版启动文件是 Koitoyuu Scope.exe。FluxScope 是底层构建目标名称。
 
 - [使用手册](docs/使用手册.md)涵盖连接、工作区、录波、示波、烧录、辨识与三环试验。
 - [更新记录](CHANGELOG.md)按发布阶段排列，另有[上报通道速查](使用指南.md)和[固件指令速查](固件指令速查.md)。
-- 联合维护时，在仓库根目录运行 `python scripts/reference.py ../koitoyuu_FOC_BLDC/4310-完整固件工程-R2` 刷新两张表。需要同版本固件源码与 Node.js，单独构建上位机直接使用已提交的表。
+- 联合维护时，在仓库根目录运行 `python scripts/reference.py ../koitoyuu_FOC_BLDC/4310-完整固件工程-R2` 刷新两张表。需要匹配调参协议版本的固件源码与 Node.js，单独构建上位机直接使用已提交的表。
 - 发布前更新文档和版本，提交到本地 desktop/scope，退出程序后执行 release_scope.cmd。程序目录的 portable_data 只保留本机使用。将 ZIP 交给其他人，避免分享本机数据。
 
 ## 项目简介 | Overview
