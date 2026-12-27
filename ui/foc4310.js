@@ -1025,7 +1025,9 @@
         await deps.beforeGroup?.();
         if(align && epoch!==confirmedEpoch) return false;
         if((online||align)&&grpIdx===5){
+          const session=epoch;
           const info=await invoke("tune_board",{epoch,action:"smo_version",before:[],values:[],confirmed:false});
+          if(epoch!==session)return false;
           if(info.version!==30800)throw Error("组 5 编码器对照需要 App 3.8.0。旧固件 CH1 为 Park 角。");
         }
         if(online&&grpIdx===12)await window.MitLab.read(epoch);

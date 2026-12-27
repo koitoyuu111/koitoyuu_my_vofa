@@ -340,9 +340,10 @@ test("4310 handshake corrects a saved group 5 to board group 0 without changing 
   let profile={status_decode:{},workbench_pages:[]};
   foc.applyGroupToProfile(profile,5);
   assert.equal(profile.channels[0].alias,"smo_th");
+  let version=30700;
   const ctrl=foc.createController({
     getProfile:()=>profile,afterGroup:p=>{profile=p;},isLive:()=>true,showToast(){},
-    invoke:async(cmd,args)=>{calls.push({cmd,args});return {};}
+    invoke:async(cmd,args)=>{calls.push({cmd,args});return cmd==="tune_board"?{version}:{};}
   });
   ctrl.updateLink([33,null]);
   assert.equal(calls[0].cmd,"query_foc_status");
@@ -360,10 +361,16 @@ test("4310 handshake corrects a saved group 5 to board group 0 without changing 
   assert.equal(calls.length,2);
   profile.channels[0].name="我的频率";
   context.window.SignalGroups.remember(profile,"开环实验");
-  await ctrl.switchVofaGroup(5,true);
-  assert.equal(calls[2].args.args.action,"switch");
-  assert.equal(calls[2].args.args.group,5);
-  assert.equal(calls[3].cmd,"query_foc_status");
+  assert.equal(await ctrl.switchVofaGroup(5,true),false);
+  assert.equal(calls[2].args.action,"smo_version");
+  assert.equal(profile.operating_mode,"grp_0");
+  assert.equal(calls.length,3);
+  version=30800;
+  assert.equal(await ctrl.switchVofaGroup(5,true),true);
+  assert.equal(calls[3].args.action,"smo_version");
+  assert.equal(calls[4].args.args.action,"switch");
+  assert.equal(calls[4].args.args.group,5);
+  assert.equal(calls[5].cmd,"query_foc_status");
   await ctrl.switchVofaGroup(0,true);
   assert.equal(profile.channels[0].name,"我的频率");
   assert.equal(profile.channels[0].alias,"ol_fe");
