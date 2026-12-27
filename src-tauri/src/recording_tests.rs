@@ -36,6 +36,91 @@ fn req(eng: &TelemetryEngine, args: Value) -> Value {
 }
 
 #[test]
+fn delete_only_archived_wave_with_its_notes_and_marks() {
+    let temp = Temp::new();
+    let e = temp.engine();
+    e.is_streaming.store(true, Ordering::SeqCst);
+    e.ingest_live_frames(&[vec![11.]], Some(0.01));
+    let first = req(&e, json!({"action":"list"}))["active_id"].clone();
+    let delete = json!({"action":"delete","id":first});
+    assert!(e.record_action(&delete).is_err());
+    e.is_streaming.store(false, Ordering::SeqCst);
+    assert!(e.record_action(&delete).is_err());
+    req(&e, json!({"action":"mark","text":"标签"}));
+    req(&e, json!({"action":"note","id":first,"note":"参数"}));
+    let exported = temp.0.join("test.csv");
+    req(&e, json!({"action":"export","id":first,"format":"csv","path":exported}));
+    e.segment_recording("下一段".into());
+    req(&e, json!({"action":"load","id":first}));
+    assert!(e.record_action(&delete).is_err());
+    e.segment_recording("再下一段".into());
+    e.ingest_live_frames(&[vec![77.]], Some(0.01));
+    let before = req(&e, json!({"action":"list"}));
+    let second = &before["recorded_id"];
+    assert_ne!(second, &first);
+    let base = e.recorder.base(first.as_str().unwrap()).unwrap();
+    let files = ["rows", "json", "marks"].map(|ext| base.with_extension(ext));
+    let bytes: u64 = files.iter().map(|p| p.metadata().unwrap().len()).sum();
+    let result = req(&e, delete.clone());
+    assert_eq!(result["freed_bytes"], bytes);
+    assert!(files.iter().all(|p| !p.exists()));
+    assert!(exported.exists());
+    let after = req(&e, json!({"action":"list"}));
+    assert_eq!(after["used_bytes"], before["used_bytes"].as_u64().unwrap()-bytes);
+    assert_eq!(after["records"].as_array().unwrap().len(), 1);
+    assert_eq!(after["records"][0]["id"], *second);
+    assert!(e.record_action(&delete).is_err());
+    e.ingest_live_frames(&[vec![88.]], Some(0.01));
+    let raw = req(&e, json!({"action":"raw","id":second,"key":"CH0"}));
+    assert_eq!(raw["y"], json!([77.,88.]));
+}
+
+#[test]
+fn delete_validates_paths_header_and_sidecars_before_removing_rows() {
+    let temp = Temp::new();
+    let e = temp.engine();
+    e.ingest_live_frames(&[vec![42.]], Some(0.01));
+    let first = req(&e, json!({"action":"list"}))["recorded_id"].clone();
+    let base = e.recorder.base(first.as_str().unwrap()).unwrap();
+    e.segment_recording("next".into());
+    for bad in ["", "../123", r"..\123", "bin:1", "settings", "1.json", "1/2"] {
+        assert!(e.record_action(&json!({"action":"delete","id":bad})).is_err());
+    }
+    let delete = json!({"action":"delete","id":first});
+    let path = base.with_extension("json");
+    let old = fs::read(&path).unwrap();
+    fs::write(&path, "{}").unwrap();
+    assert!(e.record_action(&delete).is_err());
+    fs::write(&path, old).unwrap();
+    let marks = base.with_extension("marks");
+    fs::create_dir(&marks).unwrap();
+    assert!(e.record_action(&delete).is_err());
+    assert!(base.with_extension("rows").exists());
+    fs::remove_dir(marks).unwrap();
+    req(&e, delete);
+    assert_eq!(req(&e, json!({"action":"list"}))["records"], json!([]));
+}
+
+#[test]
+fn delete_volatile_record_only_when_unused() {
+    let temp = Temp::new();
+    let e = temp.engine();
+    req(&e, json!({"action":"configure","enabled":false}));
+    e.ingest_live_frames(&[vec![1.]], Some(0.1));
+    e.segment_recording("next".into());
+    let list = req(&e, json!({"action":"list"}));
+    let id = &list["records"][0]["id"];
+    let wave = e.recorder.read_wave(id.as_str().unwrap()).unwrap();
+    let delete = json!({"action":"delete","id":id});
+    assert!(e.record_action(&delete).is_err());
+    drop(wave);
+    assert_eq!(req(&e, delete)["freed_bytes"], 0);
+    let after = req(&e, json!({"action":"list"}));
+    assert_eq!(after["records"], json!([]));
+    assert_eq!(after["used_bytes"], list["used_bytes"]);
+}
+
+#[test]
 fn automatic_export_rejects_stale_segments_but_explicit_history_keeps_its_id() {
     let temp = Temp::new();
     let e = temp.engine();

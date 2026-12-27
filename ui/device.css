@@ -163,3 +163,22 @@
 .position-rail small,.servo-panel .position-rail small{font:11px/1.35 var(--code);text-align:center;color:var(--accent)}
 .position-rail input[type=range],.servo-panel .sv-motion .position-rail input[type=range],.cmd-fields .position-rail input[type=range]{grid-column:1/-1;width:100%;min-width:0;height:22px;margin:0;padding:0;background:transparent;accent-color:var(--accent);border:0;cursor:pointer;touch-action:none}
 .position-rail input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+.bench-layout{padding:18px 22px;display:flex;flex-direction:column;gap:14px;max-width:1220px;width:100%;margin:0 auto}
+.bench-layout header>div,.bench-layout header>h3,.bench-layout footer span{margin-right:auto}
+.bench-layout p,.bench-layout footer span,.bench-layout [role=status]{font-size:13px;line-height:1.75;color:var(--text-secondary);white-space:pre-line}
+.bench-layout .bench-grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.bench-layout :is(fieldset,footer,.bench-card){background:var(--sheet);padding:16px 20px;border:1px solid var(--border);border-radius:6px;min-width:0}
+.bench-layout legend{font-size:14px;font-weight:600;padding:0 6px;border-left:3px solid var(--mark)}
+.bench-layout label,.bt-actions,#btChoices{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bench-layout label{justify-content:space-between;font-size:13px;margin:10px 0}
+.bench-layout :is(input,select){width:146px;height:32px;border:1px solid var(--border);border-radius:4px;background:var(--paper);color:inherit;font:13px var(--code);padding:0 8px}
+.bench-layout .bt-actions input{width:90px}
+.bench-layout progress{width:100%;height:6px;accent-color:var(--stamp)}
+.bench-card>*+*{margin-top:12px}
+#btResult{overflow:auto;flex-shrink:0}
+#btResult table{width:100%;border-collapse:collapse;font:12px var(--code);text-align:right;white-space:nowrap}
+#btResult :is(th,td){padding:8px;border-bottom:1px solid var(--border)}
+#btResult th{background:var(--wash)}
+#btResult :is(th,td):first-child{text-align:left}
+#cpLive{font-family:var(--code)}

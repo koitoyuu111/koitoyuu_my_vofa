@@ -266,6 +266,8 @@
           <header class="dev-head">
             <div><small>KOITOYUU &nbsp; / &nbsp; 4310</small><h2>设备管理</h2></div>
             <button class="btn" data-devtab="params" aria-pressed="true">算法参数</button>
+            <button class="btn" data-devtab="comp" aria-pressed="false">补偿与前馈</button>
+            <button class="btn" data-devtab="bench" aria-pressed="false">一键测试</button>
             <button class="btn" data-devtab="journal" aria-pressed="false">实验档案</button>
             <button class="btn" data-devtab="flash" aria-pressed="false">固件烧录</button>
             <span id="devLink">未连接 JustFloat 串口</span><button class="btn" id="devConn">连接设置</button>
@@ -286,11 +288,51 @@
                 <div class="dev-table"><table><thead><tr><th>参数</th><th>板端读数</th><th>拟修改值</th><th>单位</th><th>允许范围</th></tr></thead><tbody id="devRows"></tbody></table></div>
               </section>
             </div>
-            <footer><span id="devMsg" role="status">连接 App 3.1 或 3.2 后读取。修改先应用到 RAM，断电后恢复已保存的值。</span>
+            <footer><span id="devMsg" role="status">连接 App 3.1～3.6 后读取。修改先应用到 RAM，断电后恢复已保存的值。</span>
               <button class="btn" id="devReset" disabled>撤销编辑</button><button class="btn btn-primary" id="devApply" disabled>应用到 RAM</button>
               <button class="btn btn-danger-outline" id="devSave" disabled>永久写入 Flash</button>
             </footer>
           </div>
+          <section id="devComp" class="bench-layout" hidden>
+            <header><div><small>4310 &nbsp; / &nbsp; COMPENSATION</small><h3>补偿与前馈</h3></div>
+              <button id="cpRead" class="btn btn-primary">读取板端配置</button></header>
+            <div id="cpStatus" role="status"></div>
+            <div class="bench-grid">
+              <fieldset><legend>齿槽补偿</legend>
+                <label>齿槽开关<select id="cpCog"><option value="0">关</option><option value="1">开</option></select></label>
+                <label>比例 (%)<input id="cpRatio" type="number" min="0" max="100" step="0.1" required></label>
+                <label>延迟 (µs)<input id="cpDelay" type="number" min="0" max="1000" step="1" required></label>
+                <p id="cpCogInfo"></p>
+              </fieldset>
+              <fieldset><legend>编码器与位置环</legend>
+                <label>速度环测速补偿<select id="cpEncoder"><option value="0">关</option><option value="1">开</option></select></label>
+                <label>位置环编码器补偿<select id="cpPosition"><option value="0">关</option><option value="1">仅测速</option><option value="2">仅机械角</option><option value="3">测速与机械角</option></select></label>
+                <label>位置环速度前馈<input id="cpFF" type="number" min="0" max="1" step="any" required></label>
+                <p id="cpFitInfo"></p>
+              </fieldset>
+            </div>
+            <p id="cpLive"></p>
+            <footer><span>独立保存这六项。标定表、拟合系数和其他算法参数需另行保存。</span>
+             <button class="btn btn-primary" id="cpApply" disabled>应用到 RAM</button>
+             <button class="btn btn-danger-outline" id="cpSave" disabled>永久写入 Flash</button></footer>
+          </section>
+          <section id="devBench" class="bench-layout" hidden>
+            <header><div><small>4310 &nbsp; / &nbsp; BENCH</small><h3>一键测试</h3></div>
+              <button class="btn" id="btWork">返回工作区</button><button class="btn btn-danger-outline" id="btStop">停止电机</button></header>
+            <div id="btChoices"></div>
+            <div class="bench-card">
+              <header><h3 id="btTitle"></h3><button id="btGroup" class="btn"></button></header>
+              <p id="btHelp"></p>
+              <div class="bt-actions">
+                <label id="btAngleField">往返偏移 (°)<input type="number" min="-90" max="90" step="1" id="btAngle" value="5"></label>
+                <label id="btFFField">第二档前馈<input type="number" min="0" max="1" step="0.001" id="btFF" value="0.88"></label>
+                <button class="btn btn-primary" id="btStart">检查并开始</button>
+              </div>
+              <progress id="btProgress" max="1" value="0" hidden></progress>
+              <p id="btStatus" role="status"></p>
+            </div>
+            <div id="btResult" class="bench-card" hidden></div>
+          </section>
           <section id="devJournal" hidden>
             <header class="dev-strip">
               <div><small>4310 &nbsp; / &nbsp; EXPERIMENTS</small><strong>参数快照</strong></div>
@@ -365,6 +407,7 @@
             </div>
             <div style="display:flex;align-items:center;gap:6px">
               <button class="btn" id="wbSweep" hidden>速度扫频</button><button class="btn" id="wbEndSweep" hidden title="结束扰动，保持基础转速">撤销扫频</button>
+              <button class="btn" id="wbBench">一键测试</button>
               <button class="btn" id="wbMotorLab" title="阶跃 · 机械阶次 · 齿槽对照">性能分析</button>
               <button class="btn" id="wbServo" hidden>位置伺服</button>
               <button class="btn" id="wbStep" hidden title="定位或添加阶跃捕获控件">阶跃捕获</button>
@@ -1566,6 +1609,8 @@
   <script src="motor-analysis.js"></script>
   <script src="motor-lab.js"></script>
   <script src="current-trace.js"></script>
+  <script src="bench-metrics.js"></script>
+  <script src="bench.js"></script>
   <script src="device.js"></script>
   <script src="project.js"></script>
   <script src="app.js"></script>

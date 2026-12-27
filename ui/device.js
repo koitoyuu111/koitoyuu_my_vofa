@@ -1,5 +1,5 @@
 /* koitoyuu / 4310 — board values are always tied to one live USB session. */
-window.createDevice=function({invoke,listen,switchPage,cancelReconnect,ports,queryHardware,openSlice,showToast}){
+window.createDevice=function({invoke,listen,switchPage,switchGroup,cancelReconnect,ports,queryHardware,openSlice,showToast}){
   const $=id=>document.getElementById(id), all=s=>document.querySelectorAll(s);
   const fields=window.TuneList, writable=fields.filter(f=>f.min!=null).length;
   const adjustable=fields.filter(f=>f.min!=null&&!f.reserved).length;
@@ -26,12 +26,15 @@ window.createDevice=function({invoke,listen,switchPage,cancelReconnect,ports,que
     return new Promise(resolve=>{d.onclose=()=>resolve(d.returnValue==="yes");});
   }
   function tab(next){
+    $("devComp").hidden=next!=="comp";$("devBench").hidden=next!=="bench";
     $("devJournal").hidden=next!=="journal";
     $("devParams").hidden=next!=="params";$("devFlash").hidden=next!=="flash";
     all("[data-devtab]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.devtab===next));
   }
   all("[data-devtab]").forEach(b=>b.onclick=()=>tab(b.dataset.devtab));
   $("goFlash").onclick=()=>{switchPage("device");tab("flash");};
+  $("wbBench").onclick=()=>{switchPage("device");tab("bench");};
+  const lab=window.createBench({invoke,switchPage,switchGroup,ask,showToast});
   $("devConn").onclick=()=>switchPage("conn");
   for(const [n,name] of groups.entries()){
     const b=document.createElement("button");
@@ -47,6 +50,10 @@ window.createDevice=function({invoke,listen,switchPage,cancelReconnect,ports,que
     const label=cell(f.name), sub=document.createElement("small");sub.textContent=f.group+"  /  "+f.key;label.append(sub);
     tr.append(val);
     const target=cell(f.reserved?"兼容保留 · 不参与控制":i<writable?"":"只读");
+    if(f.key==="cog_en"){
+      const btn=document.createElement("button");btn.className="btn";btn.textContent="补偿与前馈 →";
+      btn.onclick=()=>tab("comp");target.replaceChildren(btn);
+    }
     if(i<writable&&!f.reserved){
       input.type="number";input.min=f.min;input.max=f.max;input.step=f.key.endsWith("_en")?1:"any";
       input.disabled=true;input.dataset.param=f.key;input.setAttribute("aria-label",f.name);
@@ -87,7 +94,7 @@ window.createDevice=function({invoke,listen,switchPage,cancelReconnect,ports,que
   function render(){
     $("devVersion").textContent=board?"App "+board.version:"未读取";
     $("devStop").textContent=!board?"待确认":board.stopped?"已停机":"运行或受限";
-    $("devStored").textContent=!board?"未读取":board.legacy?"已加载 3.0 记录 · 尚未另存":!board.stored?"暂无副本":("第 "+board.generation+" 版 · "+(board.matched?"一致":"与 RAM 不同"));
+    $("devStored").textContent=!board?"未读取":board.legacy?"已加载旧版记录 · 尚未另存":!board.stored?"暂无副本":("第 "+board.generation+" 版 · "+(board.matched?"一致":"与 RAM 不同"));
     rows.forEach(({val,input,f},i)=>{
       const n=board?.values[i];
       val.textContent=n==null?"—":window.CurveProbe.fmt(n);val.title=n==null?"":fmt(n);
@@ -246,6 +253,7 @@ window.createDevice=function({invoke,listen,switchPage,cancelReconnect,ports,que
   $("devSnapshot").onclick=()=>{tab("journal");$("jrParams").click();$("jrName").focus();};
   method("dap");fillPorts(ports);render();
   return {hardware:journal.hardware,link(active,ep,recorder){
+    lab.link(ep);
     journal.link(ep,recorder);
     if(active===streaming && ep===epoch)return;
     streaming=active;flashUpdate();

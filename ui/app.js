@@ -1188,7 +1188,7 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
     window.KScopeProject.mount({invoke,profile:()=>state.profile,drainSettings,cancelReconnect,
       cancelDrag:()=>foc4310Ctrl.cancelDrag(),connecting:()=>connecting,showToast});
     populatePortSelect(boot.ports);
-    device=window.createDevice({invoke,listen,switchPage,cancelReconnect,ports:boot.ports,showToast,
+    device=window.createDevice({invoke,listen,switchPage,switchGroup:g=>foc4310Ctrl.switchVofaGroup(g,true),cancelReconnect,ports:boot.ports,showToast,
       queryHardware:()=>foc4310Ctrl.queryHardware(),
       openSlice:async sliceId=>{
         await invoke("update_slice_cmd",{sliceId,patch:{enabled:true}});

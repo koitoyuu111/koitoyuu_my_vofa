@@ -173,7 +173,8 @@ function labMarkup() {
       <div data-el="editor" hidden>
         <label>实验名称<input data-el="name" maxlength="100"></label>
         <label>参数与备注<textarea data-el="note" maxlength="4000" rows="3" placeholder="Kp、Ki、负载与试验条件…"></textarea></label>
-        <div class="sl-row"><button data-do="note">保存备注</button><button data-do="load" class="sl-primary">打开记录</button></div>
+        <div class="sl-row"><button data-do="note">保存备注</button><button data-do="load" class="sl-primary">打开记录</button><button data-do="delete" disabled>删除本段</button></div>
+        <small data-el="deleteHint" hidden></small>
         <div class="sl-row"><label>对比通道<select data-el="compareKey"></select></label>
           <button data-do="compare">叠加对比</button></div>
         <p data-el="compareLabel"></p>
@@ -330,11 +331,12 @@ function create(options) {
   }
   function status(value, syncInputs = false, fromList = false) {
     if (!value) return;
-    const changed = !recorder || ["active_id","recorded_id","loaded_id","segment_seq","is_streaming"]
+    const changed = !recorder || ["active_id","recorded_id","capture_id","loaded_id","segment_seq","is_streaming"]
       .some(key => recorder[key] !== value[key]);
     recorder = value;
     if (changed && active("history") && !fromList) {
       if (!pinned) filter();
+      else targetLabel();
       list().catch(fail);
     }
     if (!active("record") && !syncInputs) return;
@@ -611,9 +613,9 @@ function create(options) {
     ui.shift.value = +(value*1000).toFixed(6);
     redraw();
   }
-  function setReference(source, label, alignTo) {
+  function setReference(source, label, alignTo, recordId) {
     if (!source || !source.t?.length) throw new Error("未找到同名通道");
-    reference = {source, label};
+    reference = {source, label, recordId};
     referenceShift(alignTo - source.t[0]);
   }
   function unpin() {
@@ -683,6 +685,12 @@ function create(options) {
   }
   function targetLabel() {
     const item = records.find(r => r.id === selectedId);
+    const protectedId = item && [recorder?.active_id, recorder?.recorded_id, recorder?.capture_id, recorder?.loaded_id].includes(item.id);
+    button("delete").disabled = !item || protectedId;
+    ui.deleteHint.hidden = !protectedId;
+    ui.deleteHint.textContent = !protectedId ? "" : recorder.active_id === item.id ?
+      "当前段正在录制。如需删除，请先分段记录。" :
+      "当前段正在缓存或回放。如需删除，请先打开其他段或清除缓存。";
     if (!item) {
       ui.recordTarget.textContent = ui.filter.value.trim() ? "请点选搜索结果，或跟随当前段。" :
         "暂无对应录波。可手动选择历史段，或从工作区保存当前缓存。";
@@ -742,6 +750,28 @@ function create(options) {
     filter();
     notify("实验备注已保存");
   }
+  async function deleteRecord() {
+    const item = current();
+    const version = selectionVersion;
+    const title = item.name || item.source || "未命名实验";
+    const time = new Date(item.started_ms).toLocaleString("zh-CN",{hour12:false});
+    const storage = item.temporary ? "内存中的" : "本地的";
+    const message = `永久删除${storage}「${title}」？${time} · ${item.group} · ${item.frames} 帧 · ${size(item.bytes)}。本段录波、备注和时间标记将一起删除，无法撤销。已导出的文件和独立切片保留。`;
+    if (!await ask(message, "删除所选记录", "永久删除")) return;
+    if (!active("history") || selectionVersion !== version || button("delete").disabled) {
+      throw new Error("记录选择或使用状态已改变，请重新核对");
+    }
+    const result = await rec("delete", {id:item.id});
+    ++listVersion;
+    ++requestVersion;
+    if (reference?.recordId === item.id) unpin();
+    records = records.filter(r => r.id !== item.id);
+    if (selectedId === item.id) edit(undefined);
+    filter();
+    if (active("history")) await list();
+    const messageAfter = recorder?.error?.includes("配额") ? " · 请到「记录」重新应用设置恢复录制" : "";
+    notify(result.warning || `已删除「${title}」${messageAfter}`, !!result.warning);
+  }
   function ask(message,title="确认切换数据源",accept="继续") {
     return new Promise(resolve => {
       const dialog = document.createElement("dialog");
@@ -799,7 +829,7 @@ function create(options) {
     const data = await rec("compare", {id:item.id,pixel_width:1800});
     if (requestVersion !== token) return;
     const trace = data.traces.find(t => t.key === key);
-    setReference(trace,item.name,view.view_t_min);
+    setReference(trace,item.name,view.view_t_min,item.id);
     ui.compareLabel.textContent = `${trace.label} · 参考快照已与当前视图左侧对齐，切至测量页可微调。`;
     notify(`已添加 ${key} 参考。请在图表中显示 ${key} 查看虚线`);
   }
@@ -916,7 +946,7 @@ function create(options) {
     },
     mark:manualMark, event:focusEvent,
     edit:el=>edit(el.dataset.id,el.dataset.id !== followId(recorder,records[0])),
-    follow, list, note, compare,
+    follow, list, note, compare, delete:deleteRecord,
     load:()=>load(), import:()=>load(true), csv:()=>exportFile("csv"), bin:()=>exportFile("bin"),
     play, back:()=>step(-1), forward:()=>step(1), configure, segment
   };

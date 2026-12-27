@@ -10,7 +10,7 @@
     '<p class="fit-test" role="status"></p><div class="fit-tools">'+
     Object.entries({read:"读取板端",apply:"应用到 RAM",on:"开启补偿",off:"关闭补偿",reload:"重载 Flash",clear:"恢复原始测速",save:"单独保存 Flash"}).map(([k,t])=>'<button class="btn" data-fit="'+k+'">'+t+'</button>').join("")+
     '</div><p class="fit-board"></p><p class="fit-msg" role="status"></p><p class="fit-guard"></p>'+
-    '<small>仅停机可改。应用、重载或上电后补偿关闭。组 10 可先看候选测速，开启后仅用于有感纯速度 PI。恢复原始测速会清空 RAM 系数，不改 Flash。</small></section>'+
+    '<small>仅停机可改。应用或重载系数会关闭补偿。3.6.0 可在设备页保存上电开关。组 10 可先看候选测速，开启后仅用于有感纯速度 PI。恢复原始测速会清空 RAM 系数，不改 Flash。</small></section>'+
     '<section class="fit-result"></section></main>';
   document.body.append(dialog);
   const $=q=>dialog.querySelector(q),box=$(".fit-result"),msg=$(".fit-msg"),test=$(".fit-test");

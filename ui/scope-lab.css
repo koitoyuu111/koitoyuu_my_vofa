@@ -45,6 +45,7 @@
   cursor: pointer;
 }
 .scope-lab button:hover { background: var(--bg-btn-hover); }
+.scope-lab button[data-do="delete"]:enabled { color: var(--danger, #d64838); }
 .scope-lab button:disabled, .scope-lab button[aria-busy="true"] { opacity: .54; cursor: default; }
 .scope-lab :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .scope-lab button.sl-primary, .scope-lab-confirm button[value="ok"] {

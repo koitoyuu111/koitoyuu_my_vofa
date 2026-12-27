@@ -1,6 +1,6 @@
 [package]
 name = "fluxscope"
-version = "3.5.2"
+version = "3.6.0"
 description = "FluxScope — High-Performance Motor Control Oscilloscope & Post-Analysis Workbench"
 authors = ["ChengJia <ccdccd999@163.com>"]
 license = "MIT"

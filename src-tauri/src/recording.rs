@@ -197,6 +197,57 @@ impl Recorder {
         s.used_bytes = s.used_bytes.saturating_sub(old) + new;
         Ok(())
     }
+
+    // 仅使用本地记录编号定位一段录波。切片、外部导出和参数快照独立保存。
+    fn delete_record(&self, id: &str) -> Result<Value, String> {
+        let base = self.base(id)?;
+        {
+            let mut ram = self.ram.lock().unwrap();
+            if let Some(index) = ram.iter().position(|w| w.head.info.id == id) {
+                if Arc::strong_count(&ram[index]) != 1 {
+                    return Err("记录正在读取中，请稍后再试".into());
+                }
+                ram.remove(index);
+                return Ok(json!({"id":id, "freed_bytes":0}));
+            }
+        }
+        // 排在已提交的录波和标记之后，只关闭本段句柄，不影响其他段采集。
+        let (tx, rx) = mpsc::channel();
+        self.tx.try_send(Job::Release(id.to_string(), tx))
+            .map_err(|_| "记录线程繁忙，请稍后再试")?;
+        rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "记录线程未响应")??;
+        let root = fs::symlink_metadata(&self.root).map_err(err)?;
+        if !root.is_dir() || root.is_symlink() {
+            return Err("记录目录无效".into());
+        }
+        // 删除前检查整组文件，拒绝链接、目录、只读文件及伪造的记录头。
+        let mut files = Vec::new();
+        for ext in ["rows", "json", "marks"] {
+            let path = base.with_extension(ext);
+            let meta = match fs::symlink_metadata(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && ext == "marks" => continue,
+                result => result.map_err(err)?,
+            };
+            if !meta.is_file() || meta.permissions().readonly() {
+                return Err(format!("记录文件 .{ext} 非普通文件或只读，未删除"));
+            }
+            files.push((path, meta.len()));
+        }
+        self.header(id)?;
+        // rows 是记录库的索引入口。若它被占用，必须保留原始备注和标记。
+        let mut freed = 0;
+        let mut warnings = Vec::new();
+        for (path, len) in files {
+            match fs::remove_file(&path) {
+                Ok(()) => freed += len,
+                Err(e) if freed == 0 => return Err(err(e)),
+                Err(e) => warnings.push(format!("未能清理 {} · {e}", path.display())),
+            }
+        }
+        let mut s = self.status.lock().unwrap();
+        s.used_bytes = s.used_bytes.saturating_sub(freed);
+        Ok(json!({"id":id, "freed_bytes":freed, "warning":warnings.join("；")}))
+    }
 }
 
 fn interval(t: &[f64], args: &Value) -> (usize, usize) {
@@ -482,6 +533,7 @@ struct Packet {
 enum Job {
     Append(Packet),
     Flush(mpsc::Sender<()>),
+    Release(String, mpsc::Sender<Result<(), String>>),
 }
 struct Writer {
     id: String,
@@ -635,6 +687,15 @@ impl Recorder {
                     Ok(Job::Flush(a)) => {
                         answer = Some(a);
                         flush(&mut writer)
+                    }
+                    Ok(Job::Release(id, reply)) => {
+                        let result = if writer.as_ref().is_some_and(|w| w.id == id) {
+                            flush(&mut writer).map(|()| writer = None)
+                        } else {
+                            Ok(())
+                        };
+                        let _ = reply.send(result.clone());
+                        result
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         if writer.as_ref().is_some_and(|w| !w.file.buffer().is_empty()) {
@@ -829,6 +890,7 @@ impl TelemetryEngine {
             // Keep the stopped segment identifiable. A buffered but unrecorded
             // source must never silently resolve to the previous experiment.
             "recorded_id": if recorded { st.capture.id.as_str() } else { "" },
+            "capture_id": st.capture.id,
             "loaded_id": st.capture.loaded,
             "segment_seq": st.segment_seq, "active_epoch": st.active_epoch,
             "full_t_min": st.timestamps.first(), "full_t_max": st.timestamps.last(),
@@ -1127,8 +1189,21 @@ impl TelemetryEngine {
                 rec.note(&key(args, "id")?, args)?;
                 Ok(json!({"ok":true}))
             }
+            "delete" => {
+                let id = key(args, "id")?;
+                let _guard = rec.edits.try_lock().map_err(|_| "记录库正在使用，请稍后再试")?;
+                {
+                    let st = self.store.read().unwrap();
+                    if st.capture.id == id || st.capture.loaded == id {
+                        return Err("当前采集、缓存或回放中的记录不能删除，请先切换数据源或清除缓存".into());
+                    }
+                }
+                rec.delete_record(&id)
+            }
             "load" | "compare" | "export" | "raw" => {
                 let id = key(args, "id")?;
+                // 持锁到回放切换完成，避免读取与删除之间出现悬空的记录编号。
+                let _guard = rec.edits.lock().unwrap();
                 rec.finish();
                 if action == "export" && args["follow"] == true {
                     // Revalidate the automatic selection after the native save
