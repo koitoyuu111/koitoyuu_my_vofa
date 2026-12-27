@@ -115,7 +115,7 @@
       try{
         const x=await window.__TAURI__.core.invoke("encoder_fit",{epoch:ep,action:write?"cogApply":"cogRead",expected:prev?.tag??0,values,confirmed:write});
         if(ep!==epoch)return;
-        if(![30400,30500].includes(x?.version)||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
+        if(![30400,30500,30501].includes(x?.version)||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
           throw Error("请核对固件版本和板端回读");
         if(write&&(Math.abs(x.ratio-values[0])>1e-5||Math.abs(x.delayUs-values[1])>.01))
           throw Error("读回值与设定不一致，请重新读取");

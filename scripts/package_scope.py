@@ -1,4 +1,5 @@
 """Build Koitoyuu Scope locally. Publish only clean desktop/scope commits."""
+from manual import publish_docs
 import argparse
 import hashlib
 import json
@@ -149,7 +150,12 @@ def main():
         for name in FILES:
             (app/name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT/name, app/name)
-        shutil.copyfile(ROOT/"docs/使用手册.html", app/"使用手册.html")
+        guides = publish_docs(ROOT, stage, version, {
+            "上位机使用手册": "docs/使用手册.md", "上位机更新记录": "CHANGELOG.md",
+            "固件指令速查": "固件指令速查.md", "上报通道速查": "使用指南.md",
+        })
+        for name in guides:
+            shutil.copyfile(stage/name, app/("使用手册.html" if name == "上位机使用手册.html" else name))
         (app/"portable_data/README.txt").write_text(
             "Keep this folder for local settings and recordings. Do not distribute its contents.\n", encoding="utf8")
         info = f"{APP} {version} | Windows x64\n"
@@ -166,7 +172,7 @@ def main():
         with ZipFile(stage/win_zip) as z:
             if z.testzip() or z.read(folder+"/"+APP+".exe") != (app/(APP+".exe")).read_bytes():
                 sys.exit("Invalid portable ZIP")
-        names = [win_zip, "VERSION.txt", f"{APP}/{APP}.exe"]
+        names = [win_zip, "VERSION.txt", f"{APP}/{APP}.exe", *guides]
         if commit:
             if revision() != commit:
                 sys.exit("Source changed during build. Release cancelled.")

@@ -4,7 +4,7 @@
   let epoch=null,busy=false;
   const tiles=new Set();
   const call=(ep,action="read",before=[],values=[])=>{
-    if(ep==null||ep!==epoch)throw Error("请先连接 3.5.0 · USB JustFloat");
+    if(ep==null||ep!==epoch)throw Error("请先连接 3.5.0 或 3.5.1 · USB JustFloat");
     return window.__TAURI__.core.invoke("servo_board",{epoch:ep,action,before,values,confirmed:action!=="read"});
   };
   const read=ep=>call(ep);
