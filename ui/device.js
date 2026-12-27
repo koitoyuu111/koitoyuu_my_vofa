@@ -158,8 +158,6 @@ window.createDevice=function({invoke,listen,switchPage,switchGroup,cancelReconne
         const input=$(id);
         if(input&&Number.isFinite(board.values[i]))input.value=fmt(board.values[i]);
       }
-      const wbBw=$("wbCurBwInp");
-      if(wbBw && iBw>=0 && Number.isFinite(board.values[iBw])) wbBw.value=fmt(Math.round(board.values[iBw]*10)/10);
       msg(action==="flash"?"已写入 Flash，板端回读一致。":action==="ram"?"RAM 已更新并回读。需要断电保留时，另点「永久写入 Flash」。":
         "读取成功 · "+new Date().toLocaleTimeString()+(reply.stopped?" · 保存前请核对全部参数。":" · 请停机后重新读取再修改。"));
     }catch(e){

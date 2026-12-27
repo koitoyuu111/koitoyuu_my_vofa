@@ -1181,15 +1181,6 @@
         await switchVofaGroup(Number(select.value),true);
         select.value=currentGroup()?.id??"";
       };
-      const wbBwInp=document.getElementById("wbCurBwInp");
-      const wbBwBtn=document.getElementById("wbCurBwSend");
-      const sendWbBw=()=>{
-        const v=parseFloat(wbBwInp?.value);
-        if(!Number.isFinite(v))return showToast("请输入有效的电流带宽 (20~2000 Hz)");
-        commands.dispatch(0x44,v,cmdApi);
-      };
-      if(wbBwBtn)wbBwBtn.onclick=sendWbBw;
-      if(wbBwInp)wbBwInp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();sendWbBw();}};
       document.getElementById("wbSweep").onclick=()=>window.EncoderLab.sweep(true,showToast);
       document.getElementById("wbEndSweep").onclick=()=>window.EncoderLab.sweep(false,showToast);
       document.getElementById("wbServo").onclick=()=>{

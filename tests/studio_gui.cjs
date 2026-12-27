@@ -192,6 +192,8 @@ async function main() {
     const cdp=await page.context().newCDPSession(page);
     await cdp.send("Emulation.setDeviceMetricsOverride",{width:1080,height:660,deviceScaleFactor:1,mobile:false});
     await snap("compact");
+    assert.equal(await page.locator(".wb-toolbar .wb-actions button:visible").count(),3);
+    assert.equal(await page.locator(".wb-toolbar input[type=number]").count(),0);
     for (const el of ["#btnQuickConnect","#btnFocEnableTop","#btnFocStopTop","#btnFocEstopTop","#btnToggleTheme","#wbWorkspace","#koToolsBtn"]){
       const b=await page.locator(el).boundingBox();
       assert.ok(b && b.x>=0 && b.x+b.width<=1081,el+" must remain accessible");
