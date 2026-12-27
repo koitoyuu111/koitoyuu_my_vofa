@@ -408,6 +408,27 @@
         ["运行状态","state","",false,"none",true,0],
         ["编码器原始码","enc_raw","cnt",false,"none",false,0]
       ],math:[], stateCh:null,umagCh:null
+    },
+    {
+      id:11,key:"grp_11",name:"组11: 位置诊断",shortName:"位置诊断",
+      plots:[{id:"plot_1",title:"目标 · 轨迹 · 反馈",y_label:"°",height_weight:1.2},
+             {id:"plot_2",title:"跟随误差",y_label:"°",height_weight:0.8}],
+      channels:[
+        ["目标位置","goal","°",true,"plot_1",true,3],
+        ["规划位置","ref","°",true,"plot_1",true,3],
+        ["反馈位置","meas","°",true,"plot_1",true,3],
+        ["跟随误差","follow","°",true,"plot_2",true,4],
+        ["终点误差","end_err","°",false,"plot_2",true,4],
+        ["轨迹速度","v_plan","RPM",false,"none",false,2],
+        ["轨迹加速度","a_plan","RPM/s",false,"none",false,1],
+        ["速度给定","v_ref","RPM",false,"none",false,2],
+        ["速度反馈","v_fb","RPM",false,"none",true,2],
+        ["应用 Iq","iq_ref","A",false,"none",false,3],
+        ["实测 Iq","iq_meas","A",false,"none",true,3],
+        ["位置状态","phase","",false,"none",true,0,"enum",{
+          0:{color:"#0a987c",label:"停机"},1:{color:"#0a987c",label:"加速"},2:{color:"#0a987c",label:"匀速"},3:{color:"#0a987c",label:"减速"},4:{color:"#0a987c",label:"整定"},5:{color:"#0a987c",label:"到位"},
+          11:{color:"#c34232",label:"跟随超差"},12:{color:"#c34232",label:"疑似堵转"},13:{color:"#c34232",label:"定位超时"},14:{color:"#c34232",label:"位置条件异常"}}]
+      ],math:[],stateCh:null,umagCh:null
     }
   ];
 
@@ -431,7 +452,7 @@
     { id: 0x20, symbol: "CMD_ID_TGT", name: "Id 目标电流 A (±1.5)", defVal: 0 },
     { id: 0x21, symbol: "CMD_IQ_TGT", name: "Iq 目标电流 A (±1.5)", defVal: 0.2 },
     { id: 0x30, symbol: "CMD_ENC_EN", name: "编码器使能 (0/1)", defVal: 1 },
-    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~10)", defVal: 3 },
+    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~11)", defVal: 3 },
     { id: 0x32, symbol: "CMD_SPD_EN", name: "速度外环开关 (0/1)", defVal: 1 },
     { id: 0x33, symbol: "CMD_ENC_WIN", name: "转速低通截止 fc Hz", defVal: 280 },
     { id: 0x34, symbol: "CMD_ANG_KP", name: "角度环 Kp (rpm/rad)", defVal: 100 },
@@ -452,10 +473,17 @@
     { id: 0x51, symbol: "CMD_CALIB_ERASE", name: "擦除 Flash 校准", defVal: 1 },
     { id: 0x54, symbol: "CMD_CALIB_AUTO", name: "一键全自动零点标定", defVal: 1 },
     { id: 0x56, symbol: "CMD_SET_THETA_OFF", name: "手动设电角度零点 rad", defVal: 0 },
+    { id: 0xD0, symbol:"POS_ACC", name:"轨迹加速度 RPM/s", defVal:900 },
+    { id: 0xD1, symbol:"POS_FF", name:"速度前馈比例", defVal:0 },
+    { id: 0xD2, symbol:"POS_S", name:"S 曲线", defVal:0 },
+    { id: 0xD3, symbol:"POS_FIT", name:"位置补偿位", defVal:0 },
+    { id: 0xD4, symbol:"POS_ABS", name:"多圈绝对目标 °", defVal:0 },
+    { id: 0xD5, symbol:"POS_REL", name:"相对目标增量 °", defVal:5 },
+    { id: 0xD6, symbol:"POS_RETURN", name:"自动往返三次 °", defVal:5 },
     { id: 0x57, symbol: "CMD_POS_TGT", name: "位置目标机械角 rad", defVal: 0 },
     { id: 0x58, symbol: "CMD_POS_EN", name: "模式选择 (0 速度 / 1 位置)", defVal: 1 },
-    { id: 0x59, symbol: "CMD_POS_KP", name: "位置环 Kp (rpm/rad)", defVal: 80 },
-    { id: 0x5A, symbol: "CMD_POS_VMAX", name: "位置环限速 Vmax rpm", defVal: 300 },
+    { id: 0x59, symbol: "CMD_POS_KP", name: "位置环 Kp (rpm/rad)", defVal: 480 },
+    { id: 0x5A, symbol: "CMD_POS_VMAX", name: "位置环限速 Vmax rpm", defVal: 60 },
     { id: 0x5B, symbol: "CMD_SMO_EN", name: "SMO 观测器开关 (0/1)", defVal: 1 },
     { id: 0x5C, symbol: "CMD_SMO_ZERO", name: "SMO 零偏校准", defVal: 1 },
     { id: 0x5D, symbol: "CMD_IDENTIFY", name: "Rs/Ls 在线辨识", defVal: 1 },
@@ -654,7 +682,7 @@
       previousSample = {ms,count};
       const stages = ["完成","驱动配置","ADC1 校准","ADC2 校准","TIM1 通道","ADC2 启动","ADC1 启动","TIM1 输出","等待采样超时","电流零偏"];
       const errors = ["正常","I²C 无应答","解锁失败","供电档位","清锁存失败","上锁失败","寄存器校验","驱动未就绪"];
-      const stops = ["无","停止指令","急停指令","Flash 操作","模式切换","标定","电流校零","状态保护","编码器失效","零偏无效","初始化失败"];
+      const stops = ["无","停止指令","急停指令","Flash 操作","模式切换","标定","电流校零","状态保护","编码器失效","零偏无效","初始化失败","位置跟随超差","疑似堵转","定位超时","位置边界或运行条件改变"];
       const hex = x=>"0x"+x.toString(16).padStart(2,"0").toUpperCase();
       const mismatch = getProfile().operating_mode !== "grp_"+group;
       const message = has(12) ? "急停已锁存 · 排除故障后手动选择 IDLE 解锁" :
@@ -843,6 +871,10 @@
       return writeCommand(cmdId,value,label,quiet);
     }
     async function writeCommand(cmdId,value,label,quiet) {
+      if(cmdId>=0xD4&&cmdId<=0xD6){
+        try{return await window.ServoLab.motion(epoch,cmdId,Number(value),showToast);}
+        catch(e){showToast(String(e));return false;}
+      }
       if (cmdId === 0x31) return !VOFA_GROUPS[Number(value)]?.local && switchVofaGroup(Number(value),true);
       const numVal = Number(value);
       if (!Number.isFinite(numVal)) { showToast("请输入有效参数"); return false; }
@@ -925,7 +957,7 @@
     // Keep the current mapping until the backend commits the recording boundary.
     let switching = false;
     function canFollow(){
-      return window.SignalGroups?.auto() && /^grp_(?:[0-9]|10)$/.test(getProfile()?.operating_mode);
+      return window.SignalGroups?.auto() && /^grp_(?:[0-9]|10|11)$/.test(getProfile()?.operating_mode);
     }
     async function switchVofaGroup(grpIdx, sendToMcu, confirmedEpoch=null) {
       const previous = getProfile();
@@ -944,6 +976,7 @@
       try {
         await deps.beforeGroup?.();
         if(align && epoch!==confirmedEpoch) return false;
+        if(online&&grpIdx===11)await window.ServoLab.read(epoch);
         if(online&&grpIdx===10)await window.EncoderLab.verify(epoch);
         const grp = applyGroupToProfile(profile,grpIdx);
         if (previous.operating_mode !== grp.key) {
@@ -1184,7 +1217,7 @@
       cancelDrag:()=>{txSession++;},
       switchVofaGroup,
       syncGroupSelector(opMode) {
-        const m = String(opMode || "grp_3").match(/^grp_(\d)$/);
+        const m = String(opMode || "grp_3").match(/^grp_(\d+)$/);
         if (m) {
           const selCtrl = document.getElementById("focSelVofaGrp");
           if (selCtrl) selCtrl.value = m[1];

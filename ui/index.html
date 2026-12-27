@@ -366,6 +366,7 @@
             <div style="display:flex;align-items:center;gap:6px">
               <button class="btn" id="wbSweep" hidden>速度扫频</button><button class="btn" id="wbEndSweep" hidden title="结束扰动，保持基础转速">撤销扫频</button>
               <button class="btn" id="wbMotorLab" title="阶跃 · 机械阶次 · 齿槽对照">性能分析</button>
+              <button class="btn" id="wbServo" hidden>位置伺服</button>
               <button class="btn" id="wbStep" hidden title="定位或添加阶跃捕获控件">阶跃捕获</button>
               <button class="btn btn-primary" id="wbCmdLibrary">指令库</button>
               <button class="btn" id="wbCustom">＋ 自定义控件</button>
@@ -553,12 +554,12 @@
                   </div>
                   <div class="foc-param-item">
                     <span class="tb-label">位置 Kp (0x59)</span>
-                    <input type="number" id="focInpPosKp" class="mono" value="80" step="5" />
+                    <input type="number" id="focInpPosKp" class="mono" value="480" step="5" />
                     <button class="btn" data-foc-send-input="focInpPosKp" data-foc-cmd="59" data-foc-label="位置环Kp">设</button>
                   </div>
                   <div class="foc-param-item">
                     <span class="tb-label">位置限速 (0x5A)</span>
-                    <input type="number" id="focInpPosVmax" class="mono" value="300" step="20" />
+                    <input type="number" id="focInpPosVmax" class="mono" value="60" step="20" />
                     <button class="btn" data-foc-send-input="focInpPosVmax" data-foc-cmd="5A" data-foc-label="位置环Vmax">设</button>
                   </div>
                 </div>
@@ -1561,6 +1562,7 @@
   <script src="journal.js"></script>
   <script src="encoder-model.js"></script>
   <script src="encoder-lab.js"></script>
+  <script src="servo.js"></script>
   <script src="motor-analysis.js"></script>
   <script src="motor-lab.js"></script>
   <script src="current-trace.js"></script>

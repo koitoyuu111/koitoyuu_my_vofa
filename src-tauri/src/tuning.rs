@@ -9,7 +9,12 @@ use std::{
 
 const WRITABLE: usize = 31;
 const TOTAL: usize = 45;
-const VERSION: u32 = 30400;
+const VERSION: u32 = 30500;
+fn valid_servo(v:&[f32])->bool {
+    v.len()==6 && (10.0..=5000.0).contains(&v[0]) && (5.0..=2000.0).contains(&v[1]) &&
+    (10.0..=3000.0).contains(&v[2]) && (0.0..=1.0).contains(&v[3]) &&
+    (v[4]==0. || v[4]==1.) && (0.0..=3.0).contains(&v[5]) && v[5].fract()==0.
+}
 static SERIAL: AtomicU32 = AtomicU32::new(1);
 
 fn crc(words: impl Iterator<Item = u32>) -> u32 {
@@ -41,7 +46,7 @@ fn require_ok(flags: u32, tx: u32) -> Result<(), String> {
 }
 
 fn fit_frames(version:u32, values:&[f32]) -> Result<(u32,Vec<(u8,f32)>),String> {
-    let modern=version==VERSION;
+    let modern=matches!(version,30400|VERSION);
     let count=if modern {14}else{4};
     if !(values.len()==count || (!modern && values.len()==14 && values[4..].iter().all(|&v|v==0.))) {
         return Err("系数数量与固件不符。高阶补偿需 App 3.4.0".into());
@@ -111,7 +116,7 @@ impl TelemetryEngine {
             while start.elapsed() < Duration::from_millis(550) {
                 if let Some((epoch, v)) = self.tuning_reply.lock().unwrap().take() {
                     if epoch == ep && v[0] == token && v[1] == 254 && v[2] == page {
-                        if !matches!(v[3], 30100 | 30200 | 30201 | 30202 | 30300 | VERSION) || v[6] != TOTAL as u32 {
+                        if !matches!(v[3], 30100 | 30200 | 30201 | 30202 | 30300 | 30400 | VERSION) || v[6] != TOTAL as u32 {
                             return Err("参数协议版本不匹配".into());
                         }
                         return Ok(v);
@@ -165,10 +170,10 @@ impl TelemetryEngine {
     }
 
     fn fit_read(&self, ep:u64) -> Result<Vec<u32>,String> {
-        let mut w=self.trace_page(ep,194).map_err(|_|"请连接 App 3.3 或 3.4 和 USB JustFloat")?;
+        let mut w=self.trace_page(ep,194).map_err(|_|"请连接 App 3.3 及以上 和 USB JustFloat")?;
         let mut raw=w[7..11].to_vec();
         match w[3] {
-            VERSION => for page in 195..=197 {
+            30400 | VERSION => for page in 195..=197 {
                 let next=self.trace_page(ep,page)?;
                 if next[3..7]!=w[3..7] || next[11]!=w[11] {
                     return Err("读取中板端状态已变更，请重新读取".into());
@@ -190,7 +195,7 @@ impl TelemetryEngine {
         let page=if action=="selfTest"{198}else{199};
         let read=|| -> Result<Vec<u32>,String>{
             let w=self.trace_page(ep,page).map_err(|_|"未收到应答，请确认已连接 App 3.4.0 和 USB JustFloat")?;
-            if w[3]!=VERSION{return Err("该功能需要 3.4.0 固件".into());}
+            if !matches!(w[3],30400|VERSION){return Err("该功能需要 3.4.0 固件".into());}
             Ok(w)
         };
         let mut p=read()?;
@@ -224,6 +229,53 @@ impl TelemetryEngine {
         Ok(json!({"version":p[3],"stopped":p[4]&1!=0,"valid":p[4]&2!=0,"enabled":p[4]&4!=0,
             "ratio":p[5] as f64/1000.,"delayUs":p[6],"tag":p[11],"frictionMa":friction}))
     }
+    // A position action never selects a mode, enables the drive or saves Flash.
+    pub fn servo_board(&self, ep:u64, action:&str, before:Vec<f32>, values:Vec<f32>, confirmed:bool) -> Result<Value,String> {
+        let _guard=self.tuning_busy.try_lock().map_err(|_|"设备查询进行中")?;
+        let read=|| -> Result<(u32,Vec<f32>,f32),String>{
+            let p=self.trace_page(ep,202).map_err(|_|"请确认已连接 3.5.0 固件和 USB JustFloat")?;
+            if p[3]!=VERSION{return Err("位置工作区需要 3.5.0 固件".into());}
+            let cfg=vec![f32::from_bits(p[5]),f32::from_bits(p[6]),f32::from_bits(p[7]),
+                f32::from_bits(p[8]),p[10] as f32,p[11] as f32];
+            let goal=f32::from_bits(p[9]);
+            if !valid_servo(&cfg) || !goal.is_finite(){return Err("位置数据异常".into());}
+            Ok((p[4],cfg,goal))
+        };
+        let (mut flags,mut cfg,mut goal)=read()?;
+        if action!="read" {
+            if !confirmed || before!=cfg {return Err("参数已变化，请重新读取".into());}
+            if action=="apply" {
+                if flags&1==0 || !valid_servo(&values) || (values[5]!=0. && flags&8==0) {
+                    return Err("请确认停机、参数范围及编码器系数".into());
+                }
+                let frames: Vec<_>=[0x59u8,0x5a,0xd0,0xd1,0xd2,0xd3].into_iter().zip(values.iter().copied()).collect();
+                self.tune_send(ep,&frames)?;
+            } else {
+                let id=match action{"absolute"=>0xd4,"relative"=>0xd5,"return"=>0xd6,_=>return Err("未知位置指令".into())};
+                if flags&22!=6 || (flags>>8)&255!=11 || flags>>16!=5 || values.len()!=2 || values[1]!=goal {
+                    return Err("需组 11、位置模式已使能并到位，目标未变".into());
+                }
+                let v=values[0];
+                let end=if id==0xd4{v}else{goal+v};
+                if !v.is_finite() || v.abs()>5760. || end.abs()>5760. ||
+                    (id==0xd6 && !(1.0..=90.0).contains(&v.abs())) {return Err("目标超出位置测试范围".into());}
+                self.tune_send(ep,&[(id,v)])?;
+            }
+            thread::sleep(Duration::from_millis(35));
+            let old_goal=goal;
+            (flags,cfg,goal)=read()?;
+            if action=="apply" {
+                if cfg!=values || flags&1==0 {return Err("板端参数与请求不符，请停机重新读取".into());}
+            } else {
+                let expected=if action=="absolute"{values[0]}else{old_goal+values[0]};
+                if flags&6!=6 || (expected-goal).abs()>0.002 || (action=="return" && flags&16==0) {
+                    return Err("未确认目标，请检查组 11 状态，不要重复发送".into());
+                }
+            }
+        }
+        Ok(json!({"cfg":cfg,"goal":goal,"stopped":flags&1!=0,"position":flags&2!=0,"running":flags&4!=0,
+                  "table":flags&8!=0,"auto":flags&16!=0,"group":(flags>>8)&255,"phase":flags>>16}))
+    }
     pub fn encoder_fit(&self, ep:u64, action:&str, expected:u32, values:Vec<f32>, confirmed:bool) -> Result<Value,String> {
         let _guard=self.tuning_busy.try_lock().map_err(|_|"设备查询进行中")?;
         if matches!(action,"selfTest"|"cogRead"|"cogApply") {
@@ -250,7 +302,7 @@ impl TelemetryEngine {
                 "on"=>frames.push((0x7e,1.)),
                 "off"=>frames.push((0x7e,0.)),
                 "reload"=>frames.push((0x7e,2.)),
-                "clear"=>{frames.push((0x7e,3.));wanted=if p[3]==VERSION {tag(&[0.;14])}else{tag(&[0.;4])};}
+                "clear"=>{frames.push((0x7e,3.));wanted=if matches!(p[3],30400|VERSION) {tag(&[0.;14])}else{tag(&[0.;4])};}
                 "save"=>{frames.push((0x7e,4.));frames.push((0x7f,(wanted^0x571abc) as f32));}
                 _=>return Err("未知操作".into())
             }
@@ -382,7 +434,7 @@ impl TelemetryEngine {
             }
         }
         Ok(
-            json!({"version":match version {VERSION=>"3.4.0",30300=>"3.3.0",30202=>"3.2.2",30201=>"3.2.1",30200=>"3.2.0",_=>"3.1.0"},"values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
+            json!({"version":match version {VERSION=>"3.5.0",30400=>"3.4.0",30300=>"3.3.0",30202=>"3.2.2",30201=>"3.2.1",30200=>"3.2.0",_=>"3.1.0"},"values":data,"stopped":flags&1!=0,"stored":flags&2!=0,"legacy":flags&8!=0,"matched":flags&4!=0,"generation":generation}),
         )
     }
 }
@@ -391,6 +443,15 @@ impl TelemetryEngine {
 mod tests {
     use super::*;
     use crate::engine::HybridJustFloatParser;
+    #[test]
+    fn servo_range_and_compatibility(){
+        let mut v=[480.,60.,900.,0.,0.,0.];
+        assert!(valid_servo(&v));
+        for n in 0..6 {let mut bad=v;bad[n]=f32::NAN;assert!(!valid_servo(&bad));}
+        v[5]=1.5;assert!(!valid_servo(&v));
+        let mut coef=[0.;14];coef[2]=0.02;
+        assert_eq!(fit_frames(30400,&coef).unwrap().1.len(),16);
+    }
     #[test]
     fn fit_versions_limits_and_health(){
         let mut v=[0.;14];v[2]=0.02;

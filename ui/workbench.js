@@ -55,6 +55,19 @@
     const primary = visibleKeys(0);
     const secondary = visibleKeys(1);
     const g = window.Foc4310.GROUPS.find(g=>g.key===profile.operating_mode)||window.Foc4310.GROUPS[3];
+    if(g.id===4||g.id===11){
+      const pane=(id,title,y,h,ids)=>({id,title,type:"plot",x:0,y,w:8,h,z:y+1,autoChannels:false,autoY:true,
+        channels:ids.map(i=>"CH"+i),hiddenChannels:profile.channels.map(c=>c.index).filter(i=>!ids.includes(i)).map(i=>"CH"+i)});
+      return [{id:"wb_main",presetGroup:g.id,servoInitialized:true,name:g.shortName+"调试",tiles:[
+        pane("t_plot_main",g.id===4?"目标 · 轨迹 · 实测 / rad":"目标 · 轨迹 · 反馈 / °",0,4,[0,1,2]),
+        pane("t_plot_err","跟随误差",4,2,[3]),
+        pane("t_plot_vel","速度 / RPM",6,3,g.id===4?[4,5]:[5,7,8]),
+        pane("t_plot_iq","电流 / A",9,2,g.id===4?[6]:[9,10]),
+        {id:"t_modes",type:"mode_bar",title:"模式切换（切模式必失能）",x:8,y:0,w:4,h:2,z:12},
+        {id:"t_servo",type:"servo",title:"位置调试",x:8,y:2,w:4,h:7,z:13},
+        {id:"t_group_values",type:"value",title:"关键遥测",x:8,y:9,w:4,h:2,z:14,channels:commands.monitors[g.id].map(i=>"CH"+i)}
+      ]}];
+    }
     if(g.local)return [{id:"wb_main",presetGroup:g.id,name:g.shortName+"调试",tiles:[
       {id:"t_plot_main",type:"plot",title:plot(0)?.title||"波形",x:0,y:0,w:9,h:6,z:1,
        autoChannels:true,autoY:true,channels:primary,hiddenChannels:profile.channels.map(c=>"CH"+c.index).filter(k=>!primary.includes(k))},
@@ -223,6 +236,18 @@
       }
       const g=currentGroup();
       const main=prof.workbench_pages[0];
+      if((g?.id===4||g?.id===11)&&!main.servoInitialized){
+        main.servoInitialized=true;
+        if(!prof.workbench_pages.some(p=>p.tiles.some(t=>t.type==="servo"))){
+          const legacy=[[0x57,"目标机械角","°"],[0x59,"位置 Kp","rpm/rad"],[0x5A,"位置限速","RPM"],[0x44,"电流带宽","Hz"],[0x58,"控制模式",""],[0x34,"角度环 Kp","rpm/rad"],[0x35,"启用阈值","RPM"]]
+            .map(([id,title,unit])=>commands.seed(id,title,unit));
+          legacy[1].values.value=80;legacy[2].values.value=300;
+          const tile=main.tiles.find(t=>t.id==="t_group_controls"&&t.type==="preset"&&
+            (!t.members||JSON.stringify(t.members)===JSON.stringify(legacy)));
+          if(tile){delete tile.members;Object.assign(tile,{type:"servo",title:"位置调试"});}
+          else main.tiles.push({id:uid("t"),type:"servo",title:"位置调试",w:5,h:7,...freeSlot(main,5,7),z:++topZ});
+        }
+      }
       if(g?.key==="grp_2"&&!main.traceInitialized){
         main.traceInitialized=true;
         if(!prof.workbench_pages.some(p=>p.tiles.some(t=>t.type==="current_trace"))){
@@ -478,6 +503,8 @@
           w: 4,
           h: 2,
         };
+      } else if(type==="servo"){
+        tile={...base,title:"位置调试",w:5,h:7};
       } else if(type==="current_trace"){
         tile={...base,title:"20 kHz 阶跃捕获",w:8,h:4};
       } else if(type==="preset"){
@@ -686,6 +713,7 @@
       showContextMenu(e.clientX, e.clientY, [
         { label: "+ 自定义发送字节",action:()=>editCommand(null) },
         { label: "+ 从固件指令库添加",action:()=>editCommand(null,0x57) },
+        { label: "+ 位置伺服调试",action:()=>addTile("servo",gx,gy) },
         { label: "+ 20 kHz 阶跃捕获",action:()=>addTile("current_trace",gx,gy) },
         { label: "+ 当前组参数面板",action:()=>addTile("preset",gx,gy) },
         { label: "+ 4310 启动与外设", action: () => addTile("hardware",gx,gy) },
@@ -1013,6 +1041,8 @@
         el.querySelector(".wb-tile-hdr").remove();
       } else if (tile.type === "command") {
         commands.attach(body,tile,cmdApi,false,draftKey(tile.id));
+      } else if(tile.type==="servo"){
+        window.ServoLab.mount(body,cmdApi);
       } else if(tile.type==="current_trace"){
         deps.currentTrace.mount(body,tile);
       } else if (tile.type === "preset"||tile.type==="mode_bar") {
@@ -1104,6 +1134,7 @@
       gridEl.dataset.page=JSON.stringify([currentGroup()?.key,page?.id]);
       const scroll=scrollOffsets.get(gridEl.dataset.page)||0;
       for(const id of ["wbSweep","wbEndSweep"])document.getElementById(id).hidden=currentGroup()?.key!=="grp_3";
+      document.getElementById("wbServo").hidden=![4,11].includes(currentGroup()?.id);
       document.getElementById("wbStep").hidden=currentGroup()?.key!=="grp_2";
       gridEl.innerHTML = "";
       if (!page) return;
@@ -1161,6 +1192,10 @@
       if(wbBwInp)wbBwInp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();sendWbBw();}};
       document.getElementById("wbSweep").onclick=()=>window.EncoderLab.sweep(true,showToast);
       document.getElementById("wbEndSweep").onclick=()=>window.EncoderLab.sweep(false,showToast);
+      document.getElementById("wbServo").onclick=()=>{
+        const item=document.querySelector("#wbGridCanvas .wb-tile-servo");
+        if(item)item.scrollIntoView({block:"nearest"});else addTile("servo");
+      };
       document.getElementById("wbStep").onclick=()=>{
         const item=document.querySelector("#wbGridCanvas .wb-tile-current_trace");
         if(item)item.scrollIntoView({block:"nearest",inline:"nearest"});

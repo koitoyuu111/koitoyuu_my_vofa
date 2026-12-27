@@ -257,9 +257,62 @@
     }
     return {rows,hz,complete,crossover};
   }
+  // Group 11 uses signed, continuous degrees. Never fold a multi-turn error.
+  function position(c){
+    const [t,goal,ref,fb,follow,end,,,,,iqRef,iq,state]=c;
+    const n=t.length,moves=[],faults=[],repeats=new Map();
+    const active=i=>state[i]>=1&&state[i]<=5;
+    const continuous=i=>i>0&&t[i]>t[i-1]&&t[i]-t[i-1]<.01;
+    for(let i=0;i<n;i++){
+      if(!Number.isInteger(state[i])||!(state[i]>=0&&state[i]<=5||state[i]>=11&&state[i]<=14)||
+         Math.abs(follow[i]-ref[i]+fb[i])>.01||Math.abs(end[i]-goal[i]+fb[i])>.01)
+        throw Error("位置通道或状态不匹配，请核对组 11");
+      if(state[i]>=11&&(!i||state[i]!==state[i-1]))faults.push({t:t[i],code:state[i]});
+    }
+    for(let a=0,b;a<n;a=b){
+      b=a+1;
+      if(!active(a))continue;
+      while(b<n&&active(b)&&continuous(b)&&goal[b]===goal[a])b++;
+      if(!continuous(a)||!active(a-1)||goal[a-1]===goal[a])continue;
+      const start=fb[a-1],target=goal[a],dir=Math.sign(target-start),span=Math.abs(target-start);
+      if(span<.0001)continue;
+      let t10,t90,over=0,peak=0,imax=0,firstHold,hold=b;
+      const tol=[.1,.2,.5],inside=[a,a,a];
+      for(let k=a;k<b;k++){
+        const frac=(fb[k]-start)*dir/span;
+        if(t10==null&&frac>=.1)t10=t[k];
+        if(t90==null&&frac>=.9)t90=t[k];
+        over=Math.max(over,(fb[k]-target)*dir);
+        peak=Math.max(peak,Math.abs(follow[k]));
+        imax=Math.max(imax,Math.abs(iq[k]));
+        if(state[k]===5&&firstHold==null)firstHold=t[k];
+        for(let j=0;j<3;j++)if(Math.abs(end[k])>tol[j])inside[j]=k+1;
+      }
+      while(hold>a&&state[hold-1]===5&&t[b-1]-t[hold-1]<=.1)hold--;
+      const ok=hold<b&&t[b-1]-t[hold]>=.05;
+      let lo=Infinity,hi=-Infinity,sum=0;
+      for(let k=hold;k<b;k++){lo=Math.min(lo,fb[k]);hi=Math.max(hi,fb[k]);sum+=fb[k];}
+      const mean=ok?sum/(b-hold):null;
+      if(ok){
+        const key=target.toFixed(3)+"/"+dir;
+        const r=repeats.get(key)||{target,dir,count:0,min:Infinity,max:-Infinity};
+        r.count++;r.min=Math.min(r.min,mean);r.max=Math.max(r.max,mean);
+        repeats.set(key,r);
+      }
+      const settle=inside.map(i=>i<b&&t[b-1]-t[i]>=.05?(t[i]-t[a])*1000:null);
+      moves.push({t:t[a],start,target,rise:t10!=null&&t90!=null?(t90-t10)*1000:null,
+        over,percent:over/span*100,peak,imax,settle,hold:firstHold==null?null:(firstHold-t[a])*1000,
+        error:ok?mean-target:null,noise:ok?hi-lo:null});
+      if(moves.length>1000)throw Error("目标变化过多，请截取单次定位实验");
+    }
+    return {group:11,n,moves,faults,repeat:[...repeats.values()].filter(r=>r.count>1),
+      notes:["识别运行中连续采样的目标变化。跳过初始片段、停机和 ≥10 ms 断点。时间从目标变化开始，包含轨迹规划。",
+        "调节时间要求保持在误差带内至段末且至少 50 ms。末段到位 50 ms 后，取末尾最多 100 ms 计算静差与抖动。未满足显示 —。"]};
+  }
   function analyze(c,group){
     const [t,r,v]=c,n=t.length;
     if(n<5||c.some(col=>col.length!==n||!col.every(Number.isFinite)))throw Error("记录过短、缺列或含有无效值");
+    if(group===11)return position(c);
     if(group===10){
       const diagnosis=[],steps=[];
       for(let i=0,j;i<n;i=j){
@@ -351,7 +404,8 @@
       if((h.length===13||(h.length===14&&h[13]==="ref_angle_rad"))&&h[3].includes("机械角")&&h[6].includes("补偿")&&h[7].includes("齿槽开关"))group=9;
     }
     if(h.length===13&&h[0]==="time_s"&&h[2].includes("原始机械角")&&h[6].includes("修正转速"))group=10;
-    if(!group)throw Error("请选择默认通道名的速度环、齿槽对照、编码器诊断或 20 kHz 阶跃 CSV");
+    if(h.length===13&&h[0]==="time_s"&&h[1].includes("目标位置")&&h[2].includes("规划位置")&&h[12].includes("位置状态"))group=11;
+    if(!group)throw Error("请选择默认通道名的位置诊断、速度环、齿槽对照、编码器诊断或 20 kHz 阶跃 CSV");
     const c=h.map(()=>new Float64Array(lines.length));
     for(let k=0;k<lines.length;k++){
       const cells=lines[k].split(",");
@@ -366,7 +420,7 @@
   }
   function snapshot(buf){
     const [group,partial]=new Uint32Array(buf,0,2),n=(buf.byteLength-8)/56;
-    if(![3,9,10].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
+    if(![3,9,10,11].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
     const cols=[new Float64Array(buf,8,n)];
     for(let k=0;k<12;k++)cols.push(new Float32Array(buf,8+n*(8+4*k),n));
     const result=analyze(cols,group);

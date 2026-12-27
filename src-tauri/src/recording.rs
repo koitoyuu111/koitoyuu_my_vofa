@@ -887,7 +887,7 @@ impl TelemetryEngine {
     fn switch_group(&self, args: &Value, save_to: Option<&Path>) -> Result<Value, String> {
         let group = args["group"]
             .as_u64()
-            .filter(|g| *g <= 10)
+            .filter(|g| *g <= 11)
             .ok_or("无效的 VOFA 组")?;
         let mut profile: StudioProfile =
             serde_json::from_value(args["profile"].clone()).map_err(err)?;
@@ -1054,8 +1054,8 @@ impl TelemetryEngine {
     pub fn motor_snapshot(&self) -> Result<Vec<u8>, String> {
         let profile = self.profile.read().unwrap();
         let group: u32 = match profile.operating_mode.as_str() {
-            "grp_3" => 3, "grp_9" => 9, "grp_10" => 10,
-            _ => return Err("请在速度环、齿槽对照或编码器诊断组读取，或直接选择 CSV".into()),
+            "grp_3" => 3, "grp_9" => 9, "grp_10" => 10, "grp_11" => 11,
+            _ => return Err("请在速度环、齿槽对照、编码器诊断或位置诊断组读取，或直接选择 CSV".into()),
         };
         let st = self.store.read().unwrap();
         let n = st.timestamps.len();

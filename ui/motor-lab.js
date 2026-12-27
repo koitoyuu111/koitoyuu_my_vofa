@@ -115,7 +115,7 @@
       try{
         const x=await window.__TAURI__.core.invoke("encoder_fit",{epoch:ep,action:write?"cogApply":"cogRead",expected:prev?.tag??0,values,confirmed:write});
         if(ep!==epoch)return;
-        if(x?.version!==30400||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
+        if(![30400,30500].includes(x?.version)||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
           throw Error("请核对固件版本和板端回读");
         if(write&&(Math.abs(x.ratio-values[0])>1e-5||Math.abs(x.delayUs-values[1])>.01))
           throw Error("读回值与设定不一致，请重新读取");
@@ -194,6 +194,8 @@
   function instructions(){
     add("h3","阶跃响应");
     add("p","电流组读回 20 kHz 捕获后，曲线下方自动显示指标。这里也可打开已保存的阶跃 CSV。");
+    add("h3","位置伺服");
+    add("p","组 11 先录一段保持，再发相对阶跃或三次往返。读取当前组或选择单份全通道位置诊断 CSV。");
     add("h3","速度与机械阶次");
     add("p","在 03 速度环、09 齿槽对照或 10 编码器诊断组读取当前段原始样本，或选择这些组默认通道名的全通道 CSV。每个转速保持 0.5 秒后至少再记录两整圈。");
     add("h3","抗齿槽对照");
@@ -203,9 +205,24 @@
   }
   function render(z,name){
     body.replaceChildren();
-    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",9:"齿槽对照",10:"编码器诊断"})[z.group];
+    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",9:"齿槽对照",10:"编码器诊断",11:"位置诊断"})[z.group];
     report=status.textContent+"\n"+z.notes.join("\n")+"\n";
     window.EncoderLab.update(z);
+    if(z.group===11){
+      const f3=x=>fmt(x,3);
+      for(const n of z.notes)add("p",n);
+      if(!z.moves.length)add("p","未发现连续的目标切换。请先录一段位置保持，再改变目标。");
+      table("位置阶跃 · ° / ms",["起点 s","起始 → 目标","10–90%","超调 °","超调 %","±0.1°","±0.2°","±0.5°","到位 ms"],
+        z.moves.map(r=>[f3(r.t),f3(r.start)+" → "+f3(r.target),f(r.rise),f3(r.over),pct(r.percent),...r.settle.map(f),f(r.hold)]));
+      table("跟踪与保持",["起点 s","目标 °","跟随峰偏 °","静差 °","抖动峰峰 °","峰值 |Iq| A"],
+        z.moves.map(r=>[f3(r.t),f3(r.target),f3(r.peak),fmt(r.error,4),fmt(r.noise,4),f3(r.imax)]));
+      if(z.repeat.length)table("同向重复定位",["目标 °","方向","次数","到位均值极差 °"],
+        z.repeat.map(r=>[f3(r.target),r.dir>0?"正":"反",r.count,fmt(r.max-r.min,4)]));
+      if(z.faults.length)table("停机记录",["时间 s","状态"],z.faults.map(r=>[f3(r.t),
+        ["跟随超差","疑似堵转","定位超时","边界或运行条件改变"][r.code-11]]));
+      get("[data-copy]").disabled=false;
+      return;
+    }
     const crossing=plan(z.sweep);
     perf(z);
     if(z.diagnosis){

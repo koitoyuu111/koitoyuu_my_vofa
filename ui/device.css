@@ -146,3 +146,16 @@
 #encoderLab .fit-board{overflow-wrap:anywhere}
 #encoderLab .fit-result{margin:16px 0}
 @media(max-width:740px){#encoderLab .fit-plots{grid-template-columns:1fr}}
+
+.wb-tile .wb-tile-body.servo-panel{display:flex;flex-direction:column;align-items:stretch;overflow:auto;padding:9px 12px;gap:7px;font-size:12px}
+.servo-panel>*{flex:none}
+.servo-panel .sv-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.servo-panel .sv-line strong{margin-right:auto}
+.servo-panel .sv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:7px 10px}
+.servo-panel label{display:grid;gap:3px}
+.servo-panel input,.servo-panel select{min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:5px;padding:5px;background:var(--sheet);color:var(--ink);font:12px var(--code)}
+.servo-panel .sv-motion{border-top:1px solid var(--border);padding-top:8px}
+.servo-panel .sv-motion select{flex:2;min-width:102px}
+.servo-panel .sv-motion input{flex:1;min-width:56px}
+.servo-panel [role=status],.servo-panel small{font-size:11px;line-height:1.5;color:var(--text-secondary)}
+.servo-panel [data-stop]{color:#ba4337;border-color:#c85a4b}
