@@ -31,7 +31,7 @@ def generate(app):
     ], cwd=ROOT))
     source = (hardware/"Moto.c").read_text("utf8")
     cases = dict(re.findall(r"case VOFA_GRP_(\w+):(.*?)break;", source, re.S))
-    keys = "VF IF CUR SPD POS SL CALIB COG IDENTIFY COMPARE ENCFIT SERVO".split()
+    keys = "VF IF CUR SPD POS SL CALIB COG IDENTIFY COMPARE ENCFIT SERVO MIT".split()
     if len(groups) != len(keys) or set(cases) != set(keys):
         raise ValueError("请核对上报组与固件分支")
     pages = [f"# 4310 上报通道速查 · {version}", reference,
@@ -46,7 +46,7 @@ def generate(app):
                 for c, (i, expr) in zip(group["channels"], entries)]
         pages.append(table(["槽位", "名称", "别名", "单位", "固件取值"], rows))
     cmd = [f"# 4310 固件指令速查 · {version}", reference,
-           f"工作台指令库有 {len(commands)} 条，按指令号、名称或宏名搜索。模板是编码说明，发送时机由控件配置决定。0x31 切换数据组，0x58 切换模式，使能另用 0x01。停止 0x02，急停 0xFF 锁存。状态与实际目标请回读确认。",
+           f"工作台指令库有 {len(commands)} 条，按指令号、名称或宏名搜索。模板是编码说明，发送时机由控件配置决定。0x31 切换数据组，0x58 选择位置或速度模式，使能另用 0x01。停止 0x02，急停 0xFF 锁存。状态与实际目标请回读确认。",
            "## 帧与自定义占位符",
            "标准下行 FF FE、命令号、float32 小端数值共 7 字节。固定动作也携带四字节参数。端口写入成功不保证固件执行。请勿把查询、解锁、标定、运动、保存或擦除混作普通数值发送。",
            (ROOT/"scripts/占位符.md").read_text("utf8").strip()]
@@ -58,6 +58,9 @@ def generate(app):
     cmd.extend(["## 面板专用事务",
         "下列事务由对应面板组织，涉及序号、快照或校验。整组使用配套界面，不要拆成连续发送的滑块。",
         table(["编号", "用途"], [
+            ("0x0A", "停机配置实际 Kt 并进入 MIT 模式 10，不使能"),
+            ("0x77 页 205", "MIT 读取状态、序号、Kt 与五项参数，需要 3.7.0"),
+            ("0xE0～0xE6", "组 12 专用，序号、q、v、Kp、Kd、前馈力矩、同序号提交一次 500 ms 试验"),
             ("0x70～0x74", "关键参数快照、RAM 开始与提交、永久写入准备与确认"),
             ("0x80～0x9E", "暂存 31 个槽位，25、26 为兼容字段"),
             ("0x77", "页 0 捕获状态，1～192 样本，193 实时开关，194～197 拟合系数，198 编码器，199 齿槽，200～201 自检快照，202 位置，203 补偿配置，204 测试状态"),

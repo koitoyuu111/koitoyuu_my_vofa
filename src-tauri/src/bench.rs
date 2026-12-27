@@ -19,7 +19,7 @@ fn comp_words(v:&[f32])->Result<[u32;4],String>{
 
 fn comp_decode(p:&[u32])->Result<[f32;4],String>{
     let values=[p[6] as f32,f32::from_bits(p[7]),p[8] as f32,p[9] as f32];
-    if p[3]!=VERSION || comp_words(&values)?!=p[6..10] || crc(p[6..10].iter().copied())&0xffffff!=p[10] {
+    if !matches!(p[3],30600|VERSION) || comp_words(&values)?!=p[6..10] || crc(p[6..10].iter().copied())&0xffffff!=p[10] {
         return Err("配置摘要不一致，请确认固件版本后重读".into());
     }
     Ok(values)
@@ -34,8 +34,8 @@ impl TelemetryEngine {
         }
         let _guard=self.tuning_busy.try_lock().map_err(|_|"设备查询进行中")?;
         let read=|page|->Result<Vec<u32>,String>{
-            let w=self.trace_page(ep,page).map_err(|_|"请确认已连接 3.6.0 固件的 USB JustFloat 串口")?;
-            if w[3]!=VERSION {return Err("此操作需要 3.6.0 固件".into());}
+            let w=self.trace_page(ep,page).map_err(|_|"请确认已连接 3.6.0～3.7.0 固件的 USB JustFloat 串口")?;
+            if !matches!(w[3],30600|VERSION) {return Err("此操作需要 3.6.0～3.7.0 固件".into());}
             Ok(w)
         };
         if matches!(action,"status"|"pulse"|"cog"){

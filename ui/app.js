@@ -1275,6 +1275,7 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
         await invoke("serial_action", { args: { action: "disconnect" } });
         foc4310Ctrl.cancelDrag();
         window.ServoLab.link(null);
+        window.MitLab.link(null);
         foc4310Ctrl.updateLink(null);
         showToast("已断开通信链路");
         requestViewportUpdate(true);
@@ -2375,6 +2376,7 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
         const linkChanged = state.isStreaming !== chk.is_streaming;
         state.isStreaming = chk.is_streaming;
         window.ServoLab.link(chk.is_streaming ? chk.foc_serial?.[0]??null : null);
+        window.MitLab.link(chk.is_streaming ? chk.foc_serial?.[0]??null : null);
         window.EncoderLab.link(chk.is_streaming ? chk.foc_serial?.[0]??null : null);
         currentTrace.link(chk.is_streaming ? chk.foc_serial?.[0]??null : null);
         device?.link(chk.is_streaming,chk.foc_serial?.[0]??null,chk.recorder);

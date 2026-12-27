@@ -55,9 +55,16 @@
     const primary = visibleKeys(0);
     const secondary = visibleKeys(1);
     const g = window.Foc4310.GROUPS.find(g=>g.key===profile.operating_mode)||window.Foc4310.GROUPS[3];
-    if(g.id===4||g.id===11){
+    if(g.id===4||g.id===11||g.id===12){
       const pane=(id,title,y,h,ids)=>({id,title,type:"plot",x:0,y,w:8,h,z:y+1,autoChannels:false,autoY:true,
         channels:ids.map(i=>"CH"+i),hiddenChannels:profile.channels.map(c=>c.index).filter(i=>!ids.includes(i)).map(i=>"CH"+i)});
+      if(g.id===12)return [{id:"wb_main",presetGroup:12,name:"MIT 阻抗调试",tiles:[
+        pane("t_plot_main","目标 · 反馈位置 / rad",0,3,[0,1]),
+        pane("t_plot_vel","目标 · 反馈速度 / rad/s",3,3,[2,3]),
+        pane("t_plot_iq","限幅 · 实测 Iq / A",6,2,[8,9]),
+        {id:"t_mit",type:"mit",title:"MIT 阻抗 · 单次试验",x:8,y:0,w:4,h:6,z:10},
+        {id:"t_group_values",type:"value",title:"关键遥测",x:8,y:6,w:4,h:2,z:11,channels:commands.monitors[12].map(i=>"CH"+i)}
+      ]}];
       return [{id:"wb_main",presetGroup:g.id,servoInitialized:true,name:g.shortName+"调试",tiles:[
         pane("t_plot_main",g.id===4?"目标 · 轨迹 · 实测 / rad":"目标 · 轨迹 · 反馈 / °",0,4,[0,1,2]),
         pane("t_plot_err","跟随误差",4,2,[3]),
@@ -198,6 +205,7 @@
       if (!group) return;
       body.classList.add("wb-board");
       if(group.local){body.textContent="本地组没有固件调参预设";return;}
+      if(group.id===12){body.textContent="MIT 请使用工作台的 MIT 调试控件。";return;}
       const list=tuning[group.id]||[];
       const hint = list.length ? "读取硬件后，板端组号与控制模式均匹配时可发送" : "标定组只读监视 · 启动与保存请使用控制页";
       body.innerHTML='<div class="wb-hw-line"><b>'+esc(group.name)+'</b><span>'+hint+'</span></div>';
@@ -503,6 +511,8 @@
           w: 4,
           h: 2,
         };
+      } else if(type==="mit"){
+        tile={...base,title:"MIT 阻抗 · 单次试验",w:4,h:6};
       } else if(type==="servo"){
         tile={...base,title:"位置调试",w:5,h:7};
       } else if(type==="current_trace"){
@@ -713,6 +723,7 @@
       showContextMenu(e.clientX, e.clientY, [
         { label: "+ 自定义发送字节",action:()=>editCommand(null) },
         { label: "+ 从固件指令库添加",action:()=>editCommand(null,0x57) },
+        { label: "+ MIT 阻抗调试",action:()=>addTile("mit",gx,gy) },
         { label: "+ 位置伺服调试",action:()=>addTile("servo",gx,gy) },
         { label: "+ 20 kHz 阶跃捕获",action:()=>addTile("current_trace",gx,gy) },
         { label: "+ 当前组参数面板",action:()=>addTile("preset",gx,gy) },
@@ -1041,6 +1052,8 @@
         el.querySelector(".wb-tile-hdr").remove();
       } else if (tile.type === "command") {
         commands.attach(body,tile,cmdApi,false,draftKey(tile.id));
+      } else if(tile.type==="mit"){
+        window.MitLab.mount(body,cmdApi);
       } else if(tile.type==="servo"){
         window.ServoLab.mount(body,cmdApi);
       } else if(tile.type==="current_trace"){
@@ -1134,6 +1147,7 @@
       gridEl.dataset.page=JSON.stringify([currentGroup()?.key,page?.id]);
       const scroll=scrollOffsets.get(gridEl.dataset.page)||0;
       for(const id of ["wbSweep","wbEndSweep"])document.getElementById(id).hidden=currentGroup()?.key!=="grp_3";
+      document.getElementById("wbMit").hidden=currentGroup()?.id!==12;
       document.getElementById("wbServo").hidden=![4,11].includes(currentGroup()?.id);
       document.getElementById("wbStep").hidden=currentGroup()?.key!=="grp_2";
       gridEl.innerHTML = "";
@@ -1183,6 +1197,10 @@
       };
       document.getElementById("wbSweep").onclick=()=>window.EncoderLab.sweep(true,showToast);
       document.getElementById("wbEndSweep").onclick=()=>window.EncoderLab.sweep(false,showToast);
+      document.getElementById("wbMit").onclick=()=>{
+        const item=document.querySelector("#wbGridCanvas .wb-tile-mit");
+        if(item)item.scrollIntoView({block:"nearest"});else addTile("mit");
+      };
       document.getElementById("wbServo").onclick=()=>{
         const item=document.querySelector("#wbGridCanvas .wb-tile-servo");
         if(item)item.scrollIntoView({block:"nearest"});else addTile("servo");

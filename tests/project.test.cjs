@@ -60,17 +60,17 @@ test("3.0 local groups, chart visibility, active page and controls move together
   doc.views["flux3.chart.custom_9.scope.plot_1.channels"]={CH0:false};
   const orig=structuredClone(doc), migrated=p.upgrade(doc);
   assert.deepEqual(doc,orig);assert.equal(p.upgrade(migrated),migrated);
-  assert.equal(p.validate(doc).size,14);
-  assert.equal(migrated.groups.items[12].name,"old8");
-  assert.equal(migrated.groups.items[13].name,"old9");
-  assert.deepEqual(migrated.layouts.custom_13,doc.layouts.custom_9);
-  assert.equal(migrated.views["flux3.activePage.custom_12"],"main");
-  assert.deepEqual(migrated.views["flux3.chart.custom_13.scope.plot_1.channels"],{CH0:false});
+  assert.equal(p.validate(doc).size,15);
+  assert.equal(migrated.groups.items[13].name,"old8");
+  assert.equal(migrated.groups.items[14].name,"old9");
+  assert.deepEqual(migrated.layouts.custom_14,doc.layouts.custom_9);
+  assert.equal(migrated.views["flux3.activePage.custom_13"],"main");
+  assert.deepEqual(migrated.views["flux3.chart.custom_14.scope.plot_1.channels"],{CH0:false});
   let result;
   await p.apply(doc,active,store,{offline:async()=>{},file:async()=>{},save:async v=>{result=v}});
-  assert.equal(result.operating_mode,"custom_12");
+  assert.equal(result.operating_mode,"custom_13");
   assert.deepEqual(result.workbench_pages,doc.profile.workbench_pages);
-  assert.equal(JSON.parse(store["flux3.signal-groups.v1"]).items[13].name,"old9");
+  assert.equal(JSON.parse(store["flux3.signal-groups.v1"]).items[14].name,"old9");
   doc.layouts.grp_8=doc.layouts.grp_0;
   assert.throws(()=>p.validate(doc),/组 8/);
 });
@@ -83,7 +83,7 @@ test("local upgrade is reversible on save failure and never shifts group 8 twice
   await assert.rejects(p.migrateLocal(active,store,async()=>{throw Error("disk")}));
   assert.deepEqual({...store},orig);
   assert.ok(await p.migrateLocal(active,store,async v=>{active.operating_mode=v.operating_mode}));
-  assert.equal(active.operating_mode,"custom_12");
+  assert.equal(active.operating_mode,"custom_13");
   assert.ok(!await p.migrateLocal(active,store,async()=>assert.fail()));
   const {doc}=fixture();
   doc.profile.operating_mode="grp_8";
@@ -96,8 +96,8 @@ test("3.1 custom group 9 with twelve channels migrates exactly once",()=>{
   doc.groups.items={9:{name:"my9",channels:Array.from({length:12},(_,i)=>["c"+i,"A"])}};
   doc.profile.operating_mode="custom_9";
   const d=p.upgrade(doc);
-  assert.equal(d.profile.operating_mode,"custom_12");
-  assert.equal(d.groups.items[12].name,"my9");
+  assert.equal(d.profile.operating_mode,"custom_13");
+  assert.equal(d.groups.items[13].name,"my9");
   assert.equal(p.upgrade(d),d);
 });
 
@@ -107,20 +107,33 @@ test("3.2 custom group 10 migrates once without touching group 9",()=>{
  doc.groups.items={10:{name:"lab",channels:Array.from({length:12},()=>["x",""]) }};
  doc.profile.operating_mode="custom_10";
  const d=p.upgrade(doc);
- assert.equal(d.profile.operating_mode,"custom_12");
- assert.equal(d.groups.items[12].name,"lab");
+ assert.equal(d.profile.operating_mode,"custom_13");
+ assert.equal(d.groups.items[13].name,"lab");
  assert.equal(p.upgrade(d),d);
 });
 
-test("3.4 custom 11 with a full layout moves to 12 only once",()=>{
+test("3.4 custom 11 with a full layout moves to 13 only once",()=>{
  const {doc}=fixture();
  doc.groups.builtinCount=11;
  doc.groups.items={11:{name:"lab",channels:Array.from({length:12},()=>["x",""]) }};
  doc.profile.operating_mode="custom_11";
  doc.layouts.custom_11=doc.layouts.grp_0;
  const d=p.upgrade(doc);
- assert.equal(d.profile.operating_mode,"custom_12");
- assert.equal(d.groups.items[12].name,"lab");
- assert.equal(d.groups.builtinCount,12);
+ assert.equal(d.profile.operating_mode,"custom_13");
+ assert.equal(d.groups.items[13].name,"lab");
+ assert.equal(d.groups.builtinCount,13);
+ assert.equal(p.upgrade(d),d);
+});
+
+test("3.6 custom 12 with a full layout moves to 13 only once",()=>{
+ const {doc}=fixture();
+ doc.groups.builtinCount=12;
+ doc.groups.items={12:{name:"lab",channels:Array.from({length:12},()=>["x",""]) }};
+ doc.profile.operating_mode="custom_12";
+ doc.layouts.custom_12=doc.layouts.grp_0;
+ const d=p.upgrade(doc);
+ assert.equal(d.profile.operating_mode,"custom_13");
+ assert.equal(d.groups.items[13].name,"lab");
+ assert.equal(d.groups.builtinCount,13);
  assert.equal(p.upgrade(d),d);
 });

@@ -144,6 +144,13 @@ async fn bench_board(state: State<'_,AppState>,epoch:u64,action:String,expected:
 }
 
 #[tauri::command]
+async fn mit_board(state: State<'_,AppState>,epoch:u64,action:String,expected:u32,values:Vec<f32>,confirmed:bool) -> Result<Value,String> {
+    let eng=state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.mit_board(epoch,&action,expected,values,confirmed))
+        .await.map_err(|e|e.to_string())?
+}
+
+#[tauri::command]
 async fn servo_board(state: State<'_,AppState>,epoch:u64,action:String,before:Vec<f32>,values:Vec<f32>,confirmed:bool) -> Result<Value,String> {
     let eng=state.engine.clone();
     tauri::async_runtime::spawn_blocking(move || eng.servo_board(epoch,&action,before,values,confirmed))
@@ -874,6 +881,7 @@ fn main() {
             query_foc_status,
             save_current_trace,
             bench_board,
+            mit_board,
             servo_board,
             encoder_fit,
             current_trace,

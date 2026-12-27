@@ -27,7 +27,8 @@
     "4": { label: "IDENTIFY 辨识", color: "#6366F1" },
     "5": { label: "POSITION 位置环", color: "#A855F7" },
     "8": { label: "IF 强拖", color: "#FB923C" },
-    "9": { label: "SL_SPEED 无感", color: "#14B8A6" }
+    "9": { label: "SL_SPEED 无感", color: "#14B8A6" },
+    "10": { label:"MIT 阻抗",color:"#0D9488" }
   };
 
   const ENUM_OL_STAGE = {
@@ -429,6 +430,28 @@
           0:{color:"#0a987c",label:"停机"},1:{color:"#0a987c",label:"加速"},2:{color:"#0a987c",label:"匀速"},3:{color:"#0a987c",label:"减速"},4:{color:"#0a987c",label:"整定"},5:{color:"#0a987c",label:"到位"},
           11:{color:"#c34232",label:"跟随超差"},12:{color:"#c34232",label:"疑似堵转"},13:{color:"#c34232",label:"定位超时"},14:{color:"#c34232",label:"位置条件异常"}}]
       ],math:[],stateCh:null,umagCh:null
+    },
+    {
+      id:12,key:"grp_12",name:"组12: MIT 阻抗",shortName:"MIT 阻抗",
+      plots:[{id:"plot_1",title:"相对位置",y_label:"rad",height_weight:1},
+             {id:"plot_2",title:"机械角速度",y_label:"rad/s",height_weight:1},
+             {id:"plot_3",title:"限幅与实测电流",y_label:"A",height_weight:1}],
+      channels:[
+        ["目标位置","q_ref","rad",true,"plot_1",true,4],
+        ["反馈位置","q","rad",true,"plot_1",true,4],
+        ["目标速度","v_ref","rad/s",true,"plot_2",false,3],
+        ["反馈速度","v","rad/s",true,"plot_2",true,3],
+        ["刚度 Kp","kp","N·m/rad",false,"none",false,4],
+        ["阻尼 Kd","kd","N·m·s/rad",false,"none",false,4],
+        ["前馈力矩","tau_ff","N·m",false,"none",false,4],
+        ["请求力矩","tau_req","N·m",false,"none",true,4],
+        ["限幅 Iq 目标","iq_ref","A",true,"plot_3",true,3],
+        ["实测 Iq","iq","A",true,"plot_3",true,3],
+        ["力矩常数","kt","N·m/A",false,"none",false,5],
+        ["MIT 阶段","mit_phase","",false,"none",true,0,"enum",{
+          0:{label:"未配置",color:"#888"},1:{label:"已配置",color:"#559"},2:{label:"等待",color:"#c88220"},
+          3:{label:"输出",color:"#098"},4:{label:"到期",color:"#888"},5:{label:"保护停机",color:"#c43"}}]
+      ],math:[],stateCh:null,umagCh:null
     }
   ];
 
@@ -452,7 +475,7 @@
     { id: 0x20, symbol: "CMD_ID_TGT", name: "Id 目标电流 A (±1.5)", defVal: 0 },
     { id: 0x21, symbol: "CMD_IQ_TGT", name: "Iq 目标电流 A (±1.5)", defVal: 0.2 },
     { id: 0x30, symbol: "CMD_ENC_EN", name: "编码器使能 (0/1)", defVal: 1 },
-    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~11)", defVal: 3 },
+    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~12)", defVal: 3 },
     { id: 0x32, symbol: "CMD_SPD_EN", name: "速度外环开关 (0/1)", defVal: 1 },
     { id: 0x33, symbol: "CMD_ENC_WIN", name: "转速低通截止 fc Hz", defVal: 280 },
     { id: 0x34, symbol: "CMD_ANG_KP", name: "角度环 Kp (rpm/rad)", defVal: 100 },
@@ -682,7 +705,7 @@
       previousSample = {ms,count};
       const stages = ["完成","驱动配置","ADC1 校准","ADC2 校准","TIM1 通道","ADC2 启动","ADC1 启动","TIM1 输出","等待采样超时","电流零偏"];
       const errors = ["正常","I²C 无应答","解锁失败","供电档位","清锁存失败","上锁失败","寄存器校验","驱动未就绪"];
-      const stops = ["无","停止指令","急停指令","Flash 操作","模式切换","标定","电流校零","状态保护","编码器失效","零偏无效","初始化失败","位置跟随超差","疑似堵转","定位超时","位置边界或运行条件改变"];
+      const stops = ["无","停止指令","急停指令","Flash 操作","模式切换","标定","电流校零","状态保护","编码器失效","零偏无效","初始化失败","位置跟随超差","疑似堵转","定位超时","位置边界或运行条件改变","MIT 试验或等待到期","MIT 运行保护"];
       const hex = x=>"0x"+x.toString(16).padStart(2,"0").toUpperCase();
       const mismatch = getProfile().operating_mode !== "grp_"+group;
       const message = has(12) ? "急停已锁存 · 排除故障后手动选择 IDLE 解锁" :
@@ -957,7 +980,7 @@
     // Keep the current mapping until the backend commits the recording boundary.
     let switching = false;
     function canFollow(){
-      return window.SignalGroups?.auto() && /^grp_(?:[0-9]|10|11)$/.test(getProfile()?.operating_mode);
+      return window.SignalGroups?.auto() && /^grp_(?:[0-9]|10|11|12)$/.test(getProfile()?.operating_mode);
     }
     async function switchVofaGroup(grpIdx, sendToMcu, confirmedEpoch=null) {
       const previous = getProfile();
@@ -976,6 +999,7 @@
       try {
         await deps.beforeGroup?.();
         if(align && epoch!==confirmedEpoch) return false;
+        if(online&&grpIdx===12)await window.MitLab.read(epoch);
         if(online&&grpIdx===11)await window.ServoLab.read(epoch);
         if(online&&grpIdx===10)await window.EncoderLab.verify(epoch);
         const grp = applyGroupToProfile(profile,grpIdx);

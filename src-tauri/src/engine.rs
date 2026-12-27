@@ -217,11 +217,11 @@ impl HybridJustFloatParser {
         }
         let boot = matches!(status.as_slice(), [_, 255, 0, 0..=5]);
         if status.is_empty() || !(1..=999_999).contains(&status[0]) || (!boot &&
-            (!matches!(status.len(), 3 | 13) || !matches!(status[1], 0..=5 | 8 | 9) || status[2] > 2)) {
+            (!matches!(status.len(), 3 | 13) || !matches!(status[1], 0..=5 | 8 | 9 | 10) || status[2] > 2)) {
             return false;
         }
         if status.len() == 13 && (status[3] > 8191 || status[4] > 9 || status[5] > 7 ||
-            status[6] > 255 || status[7] > 255 || status[8] > 255 || status[9] > 11 || status[12] > 4095) {
+            status[6] > 255 || status[7] > 255 || status[8] > 255 || status[9] > 12 || status[12] > 4095) {
             return false;
         }
         self.buf.drain(..Self::STATUS_HEADER.len() + end + 1);
@@ -1269,7 +1269,7 @@ impl TelemetryEngine {
     /// koitoyuu 4310 FOC 7-byte binary frame: [0xFF, 0xFE, cmd_id, float32_le(4 bytes)]
     pub fn send_foc_cmd(&self, cmd_id: u8, value: f32) -> Result<[u8; 7], String> {
         let frame = self.write_foc_cmd(cmd_id,value)?;
-        if cmd_id == 0x31 && (0.0..=11.0).contains(&value) && value.fract() == 0.0 {
+        if cmd_id == 0x31 && (0.0..=12.0).contains(&value) && value.fract() == 0.0 {
             self.segment_recording(format!("VOFA {}", value as u8));
         }
         Ok(frame)

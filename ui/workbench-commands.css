@@ -6,7 +6,7 @@
 .wb-toolbar [hidden]{display:none!important}
 .wb-toolbar .ko-menu{max-height:calc(100vh - 190px);overflow-y:auto}
 .wb-toolbar .ko-menu:popover-open{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-.wb-toolbar .ko-menu strong,#koAdd:not(:has(#wbServo:not([hidden]),#wbStep:not([hidden]))) #wbCmdLibrary{grid-column:1/-1}
+.wb-toolbar .ko-menu strong,#koAdd:not(:has(#wbMit:not([hidden]),#wbServo:not([hidden]),#wbStep:not([hidden]))) #wbCmdLibrary{grid-column:1/-1}
 .wb-toolbar .ko-menu strong:not(:first-child){padding-top:7px;border-top:1px solid var(--border)}
 #wbPageTabs button,.wb-toolbar button,.wb-workspace{flex:none;white-space:nowrap}
 .wb-toolbar .btn,.wb-toolbar .wb-page-tab{padding-inline:7px!important;height:25px;font-size:11.5px}

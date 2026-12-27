@@ -189,3 +189,14 @@
 #btResult th{background:var(--wash)}
 #btResult :is(th,td):first-child{text-align:left}
 #cpLive{font-family:var(--code)}
+
+/* MIT 控件可自由缩放。狭窄时在控件内部滚动，不遮挡全局停止按钮。 */
+.wb-tile .mit-panel{display:flex;flex-direction:column;gap:8px;padding:10px;overflow:auto;align-items:stretch;justify-content:flex-start}
+.mit-panel>*{flex:none}
+.mit-panel .mit-row{display:flex;gap:6px;flex-wrap:wrap}
+.mit-panel .btn{flex:1;justify-content:center;min-height:28px}
+.mit-panel [data-state]{background:var(--wash);padding:6px 8px;color:var(--ink);font-size:12px;line-height:1.5}
+.mit-fields{display:grid;gap:5px}
+.mit-fields label{display:grid;align-items:center;grid-template-columns:minmax(102px,1fr) minmax(64px,1fr) 73px;gap:6px;font-size:12px}
+.mit-fields input{background:var(--paper);color:var(--ink);border:1px solid var(--border);border-radius:3px;padding:0 6px;height:28px;min-width:0;font:13px var(--code)}
+.mit-panel small{color:var(--text-secondary);font-size:12px;line-height:1.5}

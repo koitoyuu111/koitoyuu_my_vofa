@@ -297,7 +297,7 @@ fn identify(p: &mut dyn serialport::SerialPort) -> Result<bool, String> {
                     if matches!(fields.as_slice(), [255, 0, 0..=5]) {
                         return Ok(true);
                     }
-                    if fields.len() == 12 && fields[1] == 0 && matches!(fields[0],0..=5 | 8 | 9) {
+                    if fields.len() == 12 && fields[1] == 0 && matches!(fields[0],0..=5 | 8 | 9 | 10) {
                         return Ok(false);
                     }
                     return Err("设备没有确认停机，请先停机".into());

@@ -2,10 +2,10 @@
 (function(root){
   "use strict";
   const lib="flux3.signal-groups.v1", layout="flux3.layout.";
-  const builtinCount=12;
-  const group=/^(?:grp_(?:[0-9]|10|11)|custom_[1-9]\d+)$/;
-  const oldLayout=key=>key===layout+"custom_8"||key===layout+"custom_9"||key===layout+"custom_10"||key===layout+"custom_11";
-  const view=/^flux3\.(?:activePage|muted|chart)\.(?:grp_(?:[0-9]|10|11)|custom_\d+)(?:\.(?:scope|workbench)\.[\w.-]+)?$/;
+  const builtinCount=13;
+  const group=/^(?:grp_(?:[0-9]|10|11|12)|custom_[1-9]\d+)$/;
+  const oldLayout=key=>key===layout+"custom_8"||key===layout+"custom_9"||key===layout+"custom_10"||key===layout+"custom_11"||key===layout+"custom_12";
+  const view=/^flux3\.(?:activePage|muted|chart)\.(?:grp_(?:[0-9]|10|11|12)|custom_\d+)(?:\.(?:scope|workbench)\.[\w.-]+)?$/;
   const fields=["channels","math_channels","plots","workbench_pages"];
   const conn=["protocol","interface_type","baudrate","data_bits","stop_bits","parity","flow_control","raw_hex_display"];
   const obj=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
@@ -34,7 +34,8 @@
     const start=old===8||refs.includes("custom_8")||items[8]?.channels?.length<12 ? 8 :
       old===9||refs.includes("custom_9")||items[9]?.channels?.length<12 ? 9 :
       old===10||refs.includes("custom_10")||items[10]?.channels?.length<12 ? 10 :
-      old===11||refs.includes("custom_11")||items[11]?.channels?.length<12 ? 11 : builtinCount;
+      old===11||refs.includes("custom_11")||items[11]?.channels?.length<12 ? 11 :
+      old===12||refs.includes("custom_12")||items[12]?.channels?.length<12 ? 12 : builtinCount;
     if(start===builtinCount)return doc;
     inspect(doc);
     for(let i=start;i<builtinCount;i++)
@@ -106,7 +107,7 @@
         ids.add(pg.id);pages++;
         const seen=new Set();
         for(const t of pg.tiles){
-          requireOk(checkId(t?.id)&&!seen.has(t.id)&&["plot","value","command","gauge","preset","mode_bar","hardware","tuning","current_trace","servo","terminal","button","slider"].includes(t.type),"控件编号或类型无效");
+          requireOk(checkId(t?.id)&&!seen.has(t.id)&&["plot","value","command","gauge","preset","mode_bar","hardware","tuning","current_trace","servo","mit","terminal","button","slider"].includes(t.type),"控件编号或类型无效");
           requireOk([t.x,t.y,t.w,t.h].every(Number.isFinite)&&t.w>0&&t.h>0&&t.w<=12.01&&t.h<=8.01&&Math.abs(t.y)<50000,"控件尺寸无效");
           if(t.channels!=null)requireOk(Array.isArray(t.channels)&&t.channels.every(checkId),"控件通道无效");
           if(t.type==="gauge"&&t.kind==="hist")requireOk(Number.isInteger(t.bins)&&t.bins>=3&&t.bins<=100,"直方图区间无效");
@@ -162,9 +163,10 @@
   async function migrateLocal(profile,store,save){
     const config=JSON.parse(store.getItem(lib)||"{}");
     if(config.builtinCount===builtinCount)return false;
-    const legacy=k=>k==="custom_8"||k==="custom_9"||k==="custom_10"||k==="custom_11";
+    const legacy=k=>k==="custom_8"||k==="custom_9"||k==="custom_10"||k==="custom_11"||k==="custom_12";
     if(!legacy(profile.operating_mode)&&!Object.keys(store).some(k=>owned(k)&&legacy(k.split(".")[2]))&&
        !(config.items?.[8]?.channels?.length<12)&&!(config.items?.[9]?.channels?.length<12)&&
+       !(config.builtinCount===12&&config.items?.[12])&&!(config.items?.[12]?.channels?.length<12)&&
        !(config.builtinCount===11&&config.items?.[11])&&!(config.items?.[11]?.channels?.length<12)&&
        !(config.builtinCount===10&&config.items?.[10])&&!(config.items?.[10]?.channels?.length<12)&&
        !(config.builtinCount===9&&config.items?.[9])&&!(config.builtinCount===8&&config.items?.[8]))return false;
@@ -249,7 +251,7 @@
       q("section strong").textContent=restore?"恢复导入前的配置":path.split(/[\\/]/).pop();
       const p=data.profile;
       q("section p").textContent=info.size+" 组，已保存 "+info.pages+" 个工作页、"+info.tiles+" 个控件。当前组 "+p.operating_mode+"，"+p.channels.length+" 路。已保存 "+info.commands+" 个发送项，其中 "+info.auto+" 个设置了自动发送。";
-      if(input!==data)report.textContent="旧工程的自定义组已顺延到组 12 起，组 11 用于位置诊断。原文件不变。";
+      if(input!==data)report.textContent="旧工程的自定义组已顺延到组 13 起，组 12 用于 MIT 阻抗。原文件不变。";
       box.hidden=false;staged=data;
     }
     handle("[data-import]",()=>preview(false));

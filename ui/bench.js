@@ -62,7 +62,7 @@
     async function config(action){
       if(writing||running)return;
       const ep=epoch,old=board,values=draft(),save=action==="save",read=action==="read";
-      if(ep==null)return note("cpStatus","请连接 3.6.0 固件的 USB JustFloat 串口",true);
+      if(ep==null)return note("cpStatus","请连接 3.6.0～3.7.0 固件的 USB JustFloat 串口",true);
       if(!read&&(!(old?.flags&1)||fields.some(el=>!el.checkValidity())))return;
       writing=true;lock();
       try{
@@ -115,7 +115,7 @@
       $("btAngleField").hidden=g!==11;
       $("btFFField").hidden=k!=="ff";
       $("btGroup").textContent="切到组 "+g;
-      note("btStatus","需 USB JustFloat 和 3.6.0 固件。请先设置模式并手动使能，断开通信不会停机。");
+      note("btStatus","需 USB JustFloat 和 3.6.0～3.7.0 固件。请先设置模式并手动使能，断开通信不会停机。");
       result(reports.get(k));
     }
     for(const [k,[,name]] of Object.entries(tests)){
@@ -254,7 +254,7 @@
       }finally{running=false;prog.hidden=true;lock();}
     }
     $("btStart").onclick=run;
-    choose(kind);paint(null);note("cpStatus","请连接 3.6.0 固件并读取配置。");
+    choose(kind);paint(null);note("cpStatus","请连接 3.6.0～3.7.0 固件并读取配置。");
     return {link(ep){
       if(ep===epoch)return;
       epoch=ep;++serial;baseline=null;reports.clear();result(null);paint(null);
