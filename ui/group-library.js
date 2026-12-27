@@ -19,6 +19,10 @@
     g.shortName=entry.name;g.name=(local?"本地组 ":"组 ")+id+" · "+entry.name;
     const specs=entry.channels.slice(0,64).map(([name,unit],i)=>{
       const c=base?.channels[i]?.slice()||["","ch"+i,"",local&&i<4,"plot_1",i<6,3];
+      if(id===5 && [0,1,2,6].includes(i)){
+        if(!["SMO对齐电角度","Park实际电角度","SMO闭环转速差 / 其余角差","PLL鉴相误差电压"].includes(name))c[0]=name;
+        return c;
+      }
       c[0]=name;c[2]=unit;return c;
     });
     if(!local && specs.length<12)return;

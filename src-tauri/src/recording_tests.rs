@@ -532,6 +532,8 @@ fn motor_snapshot_copies_raw_columns_and_excludes_previous_segments() {
     assert_eq!(data.len(),8+56*6);
     assert_eq!(&data[0..8],&[3,0,0,0,1,0,0,0]);
     assert_eq!(&data[data.len()-4..],&11.0f32.to_le_bytes());
+    e.profile.write().unwrap().operating_mode="grp_5".into();
+    assert_eq!(&e.motor_snapshot().unwrap()[0..4],&5u32.to_le_bytes());
     e.profile.write().unwrap().operating_mode="grp_2".into();
     assert!(e.motor_snapshot().is_err());
 }

@@ -55,9 +55,18 @@
     const primary = visibleKeys(0);
     const secondary = visibleKeys(1);
     const g = window.Foc4310.GROUPS.find(g=>g.key===profile.operating_mode)||window.Foc4310.GROUPS[3];
-    if(g.id===4||g.id===11||g.id===12){
+    if(g.id===4||g.id===5||g.id===11||g.id===12){
       const pane=(id,title,y,h,ids)=>({id,title,type:"plot",x:0,y,w:8,h,z:y+1,autoChannels:false,autoY:true,
         channels:ids.map(i=>"CH"+i),hiddenChannels:profile.channels.map(c=>c.index).filter(i=>!ids.includes(i)).map(i=>"CH"+i)});
+      if(g.id===5)return [{id:"wb_main",presetGroup:5,name:"滑模观测",tiles:[
+        pane("t_plot_main","SMO · 编码器实测电角 / rad",0,3,[0,1]),
+        pane("t_plot_err","最短电角差 / rad",3,2,[2]),
+        pane("t_plot_vel","观测 · 实测转速 / RPM",5,3,[3,4]),
+        {id:"t_modes",type:"mode_bar",title:"模式切换（切模式必失能）",x:8,y:0,w:4,h:2,z:10},
+        {id:"t_group_controls",type:"preset",title:"无感参数",x:8,y:2,w:4,h:4,z:11},
+        {id:"t_group_values",type:"value",title:"关键遥测",x:8,y:6,w:4,h:2,z:12,
+          channels:commands.monitors[5].map(i=>"CH"+i)}
+      ]}];
       if(g.id===12)return [{id:"wb_main",presetGroup:12,name:"MIT 阻抗调试",tiles:[
         pane("t_plot_main","目标 · 反馈位置 / rad",0,3,[0,1]),
         pane("t_plot_vel","目标 · 反馈速度 / rad/s",3,3,[2,3]),
@@ -244,6 +253,18 @@
       }
       const g=currentGroup();
       const main=prof.workbench_pages[0];
+      if(g?.id===5 && main.id==="wb_main" && main.tiles.length===5){
+        // 仅替换旧模板中未移动、未改名和未改通道的两幅波形，保留参数控件和自定义页面。
+        const old=(id,y,title,channels)=>main.tiles.find(t=>t.id===id&&t.type==="plot"&&
+          t.x===0&&t.y===y&&t.w===8&&t.h===4&&t.title===title&&t.channels?.join(",")===channels);
+        const speed=old("t_plot_main",0,"SMO 观测转速 vs 编码器转速 (RPM)","CH3,CH4,CH10");
+        const error=old("t_plot_cur",4,"SMO 反电势、跟踪误差与锁定质量","CH2,CH5,CH6,CH7");
+        if(speed&&error&&main.tiles.every(t=>t===speed||t===error||t.x>=8)){
+          main.tiles=[...createDefaultPages(prof)[0].tiles.slice(0,3),...main.tiles.filter(t=>t!==speed&&t!==error)];
+          const values=main.tiles.find(t=>t.id==="t_group_values");
+          if(values?.channels?.join(",")==="CH3,CH4,CH7,CH11")values.channels=commands.monitors[5].map(i=>"CH"+i);
+        }
+      }
       if((g?.id===4||g?.id===11)&&!main.servoInitialized){
         main.servoInitialized=true;
         if(!prof.workbench_pages.some(p=>p.tiles.some(t=>t.type==="servo"))){
@@ -1147,6 +1168,7 @@
       gridEl.dataset.page=JSON.stringify([currentGroup()?.key,page?.id]);
       const scroll=scrollOffsets.get(gridEl.dataset.page)||0;
       for(const id of ["wbSweep","wbEndSweep"])document.getElementById(id).hidden=currentGroup()?.key!=="grp_3";
+      document.getElementById("wbSmoLab").hidden=currentGroup()?.id!==5;
       document.getElementById("wbMit").hidden=currentGroup()?.id!==12;
       document.getElementById("wbServo").hidden=![4,11].includes(currentGroup()?.id);
       document.getElementById("wbStep").hidden=currentGroup()?.key!=="grp_2";

@@ -115,7 +115,7 @@
       try{
         const x=await window.__TAURI__.core.invoke("encoder_fit",{epoch:ep,action:write?"cogApply":"cogRead",expected:prev?.tag??0,values,confirmed:write});
         if(ep!==epoch)return;
-        if(![30400,30500,30501,30600,30700].includes(x?.version)||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
+        if(![30400,30500,30501,30600,30700,30800].includes(x?.version)||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
           throw Error("请核对固件版本和板端回读");
         if(write&&(Math.abs(x.ratio-values[0])>1e-5||Math.abs(x.delayUs-values[1])>.01))
           throw Error("读回值与设定不一致，请重新读取");
@@ -194,6 +194,8 @@
   function instructions(){
     add("h3","阶跃响应");
     add("p","电流组读回 20 kHz 捕获后，曲线下方自动显示指标。这里也可打开已保存的阶跃 CSV。");
+    add("h3","滑模观测对照");
+    add("p","读取组 5 或单份 App 3.8.0 全通道 CSV，比较强拖、接管后首 200 ms 与后续闭环的电角差和转速误差。");
     add("h3","MIT 阻抗");
     add("p","读取组 12 或默认通道名 CSV，按阶段 3 分段查看目标、增益和各项峰值。");
     add("h3","位置伺服");
@@ -207,9 +209,24 @@
   }
   function render(z,name){
     body.replaceChildren();
-    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",9:"齿槽对照",10:"编码器诊断",11:"位置诊断",12:"MIT 阻抗"})[z.group];
+    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",5:"滑模观测",9:"齿槽对照",10:"编码器诊断",11:"位置诊断",12:"MIT 阻抗"})[z.group];
     report=status.textContent+"\n"+z.notes.join("\n")+"\n";
     window.EncoderLab.update(z);
+    if(z.group===5){
+      add("p","有效对照 "+z.used.toLocaleString()+" 帧　·　参考无效 "+z.invalid.toLocaleString()+" 帧　·　停机或非观测 "+z.skipped.toLocaleString()+" 帧");
+      if(z.rows.length){
+        table("电角误差　·　°",["阶段","起点 s","跨度 ms","帧数","偏置","RMS","P95","峰值"],
+          z.rows.map(r=>[r.label,fmt(r.start,4),f(r.ms),r.count,f(r.bias),f(r.rms),f(r.p95),f(r.peak)]));
+        table("转速误差与观测状态",["阶段","起点 s","实测均值 RPM","RMS RPM","峰值 RPM","平均 |E| V","鉴相统计峰值","重捕获计数峰值"],
+          z.rows.map(r=>[r.label,fmt(r.start,4),f(r.speed),f(r.speedRms),f(r.speedPeak),f(r.emf),fmt(r.lock,3),r.events]));
+      }
+      if(z.transitions.length)table("角度源切换",["时刻 s","切换前","切换后"],
+        z.transitions.map(r=>[fmt(r.time,4),r.from,r.to]));
+      for(const note of z.notes)add("p",note);
+      add("p","接管仅表示控制器已选择 SMO。重捕获计数会衰减，峰值不等同于事件总数。");
+      get("[data-copy]").disabled=!z.rows.length;
+      return;
+    }
     if(z.group===12){
       for(const note of z.notes)add("p",note);
       if(!z.runs.length){add("p","未找到 MIT 输出段，请确认组 12 的 CH11 含阶段 3。");return;}
@@ -313,6 +330,10 @@
   get("[data-copy]").onclick=async()=>{
     try{await navigator.clipboard.writeText(report+"\n"+(get("[data-crossover]")?.textContent||""));status.textContent="表格已复制，可粘贴至 Excel";}
     catch{status.textContent="剪贴板不可用，请选中表格复制";}
+  };
+  document.getElementById("wbSmoLab").onclick=()=>{
+    dialog.showModal();
+    run(null);
   };
   document.getElementById("wbMotorLab").onclick=()=>dialog.showModal();
   instructions();

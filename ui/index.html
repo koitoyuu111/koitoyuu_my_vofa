@@ -397,6 +397,7 @@
             <label class="wb-workspace">工作区<select id="wbWorkspace" title="切换工作区及上报组，不切换电机模式"></select></label>
             <div class="wb-tabs-wrap"><div id="wbPageTabs"></div></div>
             <div class="wb-actions">
+              <button class="btn btn-primary" id="wbSmoLab" hidden title="只读当前录波，对照编码器与 SMO">滑模分析</button>
               <button class="btn" id="wbBench">一键测试</button>
               <button class="btn" id="koAddBtn" popovertarget="koAdd">＋ 添加</button>
               <button class="btn" id="koToolsBtn" popovertarget="koTools">更多 ▾</button>
@@ -414,7 +415,7 @@
             </div>
             <div popover id="koTools" class="ko-menu">
               <strong>调试</strong>
-              <button class="btn" id="wbMotorLab" title="阶跃 · 机械阶次 · 齿槽对照">性能分析</button>
+              <button class="btn" id="wbMotorLab" title="滑模观测 · 阶跃 · 机械阶次 · 齿槽对照">性能分析</button>
               <button class="btn" id="wbHardware" title="打开启动诊断、分组参数和示波控件">硬件调试</button>
               <button class="btn" id="wbSweep" hidden>速度扫频</button>
               <button class="btn" id="wbEndSweep" hidden title="结束扰动，保持基础转速">撤销扫频</button>

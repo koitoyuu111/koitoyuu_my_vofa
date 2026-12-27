@@ -7,8 +7,8 @@ struct MitRead {
 
 impl MitRead {
     fn decode(page: &[u32]) -> Result<Self, String> {
-        if page.len() < 12 || page[2] != 205 || page[3] != 30700 {
-            return Err("MIT 需要 4310 App 3.7.0".into());
+        if page.len() < 12 || page[2] != 205 || !matches!(page[3], 30700 | 30800) {
+            return Err("MIT 需要 4310 App 3.7.0～3.8.0".into());
         }
         let params = std::array::from_fn(|i| f32::from_bits(page[i + 5]));
         let flags = page[4];
@@ -49,7 +49,7 @@ impl MitRead {
 impl TelemetryEngine {
     pub fn mit_board(&self, ep:u64, action:&str, expected:u32, values:Vec<f32>, confirmed:bool) -> Result<Value,String> {
         let _guard = self.tuning_busy.try_lock().map_err(|_|"设备查询进行中")?;
-        let read = || MitRead::decode(&self.trace_page(ep,205).map_err(|_| "请检查 USB JustFloat 和 4310 App 3.7.0")?);
+        let read = || MitRead::decode(&self.trace_page(ep,205).map_err(|_| "请检查 USB JustFloat 和 4310 App 3.7.0～3.8.0")?);
         let mut state = read()?;
         if action != "read" {
             if !confirmed { return Err("操作未确认".into()); }
@@ -82,6 +82,7 @@ mod mit_tests {
         let mut p=[0u32;13];
         p[2]=205;p[3]=30600;p[4]=5|(12<<8);p[11]=7;
         assert!(MitRead::decode(&p).is_err());
+        p[3]=30800;assert!(MitRead::decode(&p).is_ok());
         p[3]=30700;
         let mut m=MitRead::decode(&p).unwrap();
         assert_eq!(m.frames("config",&[0.1],7).unwrap(),vec![(10,0.1)]);

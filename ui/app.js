@@ -1177,6 +1177,7 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
   async function init() {
     const boot = await invoke("get_bootstrap");
     state.profile = boot.profile;
+    window.Foc4310.upgradeSmo(state.profile);
     try {
       if(await window.KScopeProject.migrateLocal(state.profile,localStorage,
         data=>invoke("project_file",{action:"commit",data}))){

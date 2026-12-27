@@ -73,6 +73,10 @@
   };
 
   // 11 个 VOFA 显示组（与 Moto.c 中 Moto_VOFA_BuildFrame() 的 switch(vofa_grp) 完全一致）
+  const SMO_STAGE = {
+          50:{label:"停机 / 校零",color:"#888"},51:{label:"I/F 强拖",color:"#d58c26"},
+          52:{label:"SMO 接管",color:"#098"},53:{label:"编码器对照",color:"#4286cb"},
+          54:{label:"观测关闭",color:"#888"},55:{label:"其他模式",color:"#888"}};
   const VOFA_GROUPS = [
     {
       id: 0,
@@ -226,25 +230,26 @@
       name: "组5: 无感 SMO",
       shortName: "无感SMO",
       plots: [
-        { id: "plot_1", title: "SMO 观测转速 vs 编码器转速 (RPM)", y_label: "RPM", height_weight: 1.1 },
-        { id: "plot_2", title: "SMO 反电势、跟踪误差与锁定质量", y_label: "V / rad / RPM", height_weight: 0.9 }
+        {id:"plot_1",title:"SMO · 编码器电角度",y_label:"rad",height_weight:1},
+        {id:"plot_2",title:"最短电角差 · SMO − 编码器",y_label:"rad",height_weight:0.8},
+        {id:"plot_3",title:"观测 · 实测转速",y_label:"RPM",height_weight:1}
       ],
       channels: [
-        ["SMO对齐电角度", "smo_th", "rad", false, "none", false, 3],
-        ["Park实际电角度", "wt", "rad", false, "none", false, 3],
-        ["SMO闭环转速差 / 其余角差", "sl_err", "RPM 或 rad", true, "plot_2", true, 3],
-        ["SMO观测转速", "smo_rpm", "RPM", true, "plot_1", true, 1],
-        ["编码器实测转速", "rpm_dir", "RPM", true, "plot_1", true, 1],
-        ["反电势幅值E_mag", "E_mag", "V", true, "plot_2", true, 3],
-        ["PLL鉴相误差电压", "pll_err", "V", true, "plot_2", true, 3],
-        ["锁定误差（越低越好）", "lock_q", "", true, "plot_2", true, 3],
-        ["重捕获计数", "reacq_cnt", "cnt", false, "none", true, 0],
-        ["切换相位对齐量", "align_off", "rad", false, "none", false, 3],
-        ["无感速度斜坡", "sl_spd_ref", "RPM", true, "plot_1", false, 1],
-        ["切换条件满足率（-1关闭）", "auto_dbg", "%", false, "none", true, 1]
+        ["SMO观测电角度","smo_th","rad",true,"plot_1",true,3],
+        ["编码器实测电角度","enc_th","rad",true,"plot_1",true,3],
+        ["最短电角差","sl_err","rad",true,"plot_2",true,4],
+        ["SMO观测转速","smo_rpm","RPM",true,"plot_3",true,1],
+        ["编码器实测转速","rpm_dir","RPM",true,"plot_3",true,1],
+        ["反电势幅值E_mag","E_mag","V",false,"none",true,3],
+        ["SMO控制阶段","smo_stage","",false,"none",true,0,"enum",SMO_STAGE],
+        ["锁定误差（越低越好）","lock_q","",false,"none",true,3],
+        ["重捕获计数","reacq_cnt","cnt",false,"none",true,0],
+        ["切换相位对齐量","align_off","rad",false,"none",false,3],
+        ["无感速度斜坡","sl_spd_ref","RPM",false,"none",false,1],
+        ["切换条件满足率（-1关闭）","auto_dbg","%",false,"none",true,1]
       ],
       math: [],
-      stateCh: null,
+      stateCh: 6, stateEnum:SMO_STAGE,
       umagCh: null
     },
     {
@@ -555,6 +560,26 @@
     return Array.from(bytes)
       .map((b) => b.toString(16).toUpperCase().padStart(2, "0"))
       .join(" ");
+  }
+
+  // 仅升级旧版组 5 的内置字段。保留自定义页、配色、用户命名和其余组。
+  function upgradeSmo(p){
+    if(p?.operating_mode!=="grp_5"||p.channels?.length<12||p.channels?.[6]?.alias==="smo_stage")return;
+    const next={status_decode:{}};
+    applyGroupToProfile(next,5);
+    if(p.status_decode)Object.assign(p.status_decode,next.status_decode);
+    const old=["SMO对齐电角度","Park实际电角度","SMO闭环转速差 / 其余角差",null,null,null,"PLL鉴相误差电压"];
+    const stock=p.plots?.length===2&&p.plots[1].title==="SMO 反电势、跟踪误差与锁定质量";
+    if(stock)p.plots=next.plots;
+    p.channels.forEach((c,i)=>{
+      const n=next.channels[i];
+      if(!n)return;
+      if(old[i]){
+        if(c.name===old[i])c.name=n.name;
+        Object.assign(c,{alias:n.alias,unit:n.unit,decimals:n.decimals,decoder_type:n.decoder_type,enum_map:n.enum_map});
+      }
+      if(stock)Object.assign(c,{plot_id:n.plot_id,visible:n.visible,show_card:n.show_card});
+    });
   }
 
   function applyGroupToProfile(profile, grpIdx) {
@@ -999,6 +1024,10 @@
       try {
         await deps.beforeGroup?.();
         if(align && epoch!==confirmedEpoch) return false;
+        if((online||align)&&grpIdx===5){
+          const info=await invoke("tune_board",{epoch,action:"smo_version",before:[],values:[],confirmed:false});
+          if(info.version!==30800)throw Error("组 5 编码器对照需要 App 3.8.0。旧固件 CH1 为 Park 角。");
+        }
         if(online&&grpIdx===12)await window.MitLab.read(epoch);
         if(online&&grpIdx===11)await window.ServoLab.read(epoch);
         if(online&&grpIdx===10)await window.EncoderLab.verify(epoch);
@@ -1016,6 +1045,7 @@
           // A new group's controls and telemetry must not inherit another group's bindings.
           else profile.workbench_pages = [];
         } else Object.assign(profile,previous);
+        upgradeSmo(profile);
         let result;
         if (online) {
           result = await invoke("record_action",{args:{action:"switch",group:grpIdx,profile}});
@@ -1254,6 +1284,7 @@
     GROUPS: VOFA_GROUPS,
     CMD_CATALOG,
     applyGroupToProfile,
+    upgradeSmo,
     buildFrameHex,
     createController
   };

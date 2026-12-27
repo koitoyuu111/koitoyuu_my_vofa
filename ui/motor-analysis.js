@@ -337,9 +337,66 @@
     }
     return {group:12,n:t.length,runs,notes:["仅统计阶段 3 的连续采样，间隔达到 10 ms 时分段。时长按片段首末采样计算。力矩列为限流前请求值，电流列为绝对峰值。"]};
   }
+  // 组 5 的观测角与编码器角独立采样。只比较有效的同步帧，不跨阶段或断点拼接。
+  function smoReport(c){
+    const [t,obs,enc,delta,speed,ref,emf,stage,quality,reacq]=c;
+    const n=t.length,turn=2*Math.PI,deg=180/Math.PI;
+    const phase={50:"停机 / 校零",51:"I/F 强拖",52:"SMO 接管",53:"编码器对照",54:"观测关闭",55:"其他模式"};
+    const rows=[],notes=[],transitions=[];
+    let skipped=0,invalid=0,used=0;
+    if(c.length!==13||stage.some(x=>!Object.hasOwn(phase,x)))
+      throw Error("组 5 控制阶段无效。请使用 App 3.8.0 的组 5 录波，旧版 CH1 是 Park 角。");
+    const gap=k=>t[k]<=t[k-1]||t[k]-t[k-1]>=.01;
+    function measure(i,j,label){
+      let sx=0,sy=0,ae=0,se=0,peak=0,mean=0,lock=0,events=0,e=0;
+      const err=new Float64Array(j-i);
+      for(let k=i;k<j;k++){
+        const d=(obs[k]-enc[k])/turn;
+        const rad=wrap(d)*turn, a=Math.abs(rad*deg), v=speed[k]-ref[k];
+        if(obs[k]<0||obs[k]>turn+.00001||enc[k]<0||enc[k]>turn+.00001||
+           Math.abs(delta[k])>Math.PI+.0001||Math.abs(wrap((rad-delta[k])/turn))>.0001)
+          throw Error("电角差与 CH0、CH1 不符，请核对录波和通道顺序");
+        sx+=Math.cos(rad);sy+=Math.sin(rad);ae+=a*a;err[k-i]=a;
+        se+=v*v;peak=Math.max(peak,Math.abs(v));mean+=ref[k];
+        e+=emf[k];lock=Math.max(lock,quality[k]);events=Math.max(events,reacq[k]);
+      }
+      const count=j-i;
+      err.sort();
+      rows.push({label,start:t[i],ms:(t[j-1]-t[i])*1000,count,
+        bias:Math.hypot(sx,sy)<1e-6*count?null:Math.atan2(sy,sx)*deg,
+        rms:Math.sqrt(ae/count),p95:err[Math.ceil(count*.95)-1],peak:err[count-1],
+        speed:mean/count,speedRms:Math.sqrt(se/count),speedPeak:peak,emf:e/count,lock,events});
+      if(rows.length>1000)throw Error("分段过多，请缩短录波或检查编码器链路");
+    }
+    for(let i=0,j;i<n;i=j){
+      const code=stage[i];
+      if(i&&!gap(i)&&stage[i-1]!==code&&(code===52||stage[i-1]===52))
+        transitions.push({time:t[i],from:phase[stage[i-1]],to:phase[code]});
+      if(transitions.length>1000)throw Error("切换过多，请截取单次试验");
+      j=i+1;
+      if(code<51||code>53){skipped++;continue;}
+      if(enc[i]===-1||delta[i]===-4){invalid++;continue;}
+      while(j<n&&stage[j]===code&&!gap(j)&&enc[j]!==-1&&delta[j]!==-4)j++;
+      used+=j-i;
+      // 只在直接观测到 I/F → SMO 边界时划分交接期，避免把半途开始的录波误判为切入。
+      if(code===52&&i>0&&!gap(i)&&stage[i-1]===51){
+        let k=i;
+        while(k<j&&t[k]-t[i]<.2-1e-9)k++;
+        measure(i,k,"接管后首 200 ms");
+        if(k<j)measure(k,j,"闭环后续");
+      }else measure(i,j,phase[code]);
+    }
+    notes.push("角差为 SMO 减编码器，按最短电角差统计。偏置取圆周均值，P95 和峰值取绝对值。转速误差为估速减实测。");
+    if(!rows.some(r=>r.label==="SMO 接管"||r.label==="接管后首 200 ms"||r.label==="闭环后续"))notes.push("没有可用的 SMO 接管段。请核对控制阶段及编码器反馈。");
+    if(invalid)notes.push("已剔除 "+invalid+" 帧无效对照，请检查编码器健康状态与标定。");
+    if(rows.some(r=>r.count<10))notes.push("部分片段少于 10 帧，统计值仅供定位瞬态。");
+    return {group:5,n,rows,transitions,used,invalid,skipped,notes};
+  }
+
   function analyze(c,group){
     const [t,r,v]=c,n=t.length;
     if(n<5||c.some(col=>col.length!==n||!col.every(Number.isFinite)))throw Error("记录过短、缺列或含有无效值");
+    if(group===5)return smoReport(c);
     if(group===12)return mitRuns(c);
     if(group===11)return position(c);
     if(group===10){
@@ -436,7 +493,13 @@
     if(h.length===13&&h[0]==="time_s"&&h[1].includes("目标位置")&&h[2].includes("规划位置")&&h[12].includes("位置状态"))group=11;
     if(h.length===13&&h[0]==="time_s"&&h[1].includes("目标位置")&&h[2].includes("反馈位置")&&
        h[8].includes("请求力矩")&&h[11].includes("力矩常数")&&h[12].includes("MIT 阶段"))group=12;
-    if(!group)throw Error("请选择默认通道名的 MIT 阻抗、位置诊断、速度环、齿槽对照、编码器诊断或 20 kHz 阶跃 CSV");
+    if(h[0]==="time_s"&&h.length===13){
+      if(h[2].includes("Park实际电角度")||h[3].includes("SMO闭环转速差"))
+        throw Error("旧组 5 的 CH1 为 Park 角，无法还原编码器实测电角度。请用 3.8.0 重录。");
+      if(h[1].includes("SMO观测电角度")&&h[2].includes("编码器实测电角度")&&
+         h[3].includes("最短电角差")&&h[7].includes("SMO控制阶段"))group=5;
+    }
+    if(!group)throw Error("请选择默认通道名的滑模观测、MIT 阻抗、位置诊断、速度环、齿槽对照、编码器诊断或 20 kHz 阶跃 CSV");
     const c=h.map(()=>new Float64Array(lines.length));
     for(let k=0;k<lines.length;k++){
       const cells=lines[k].split(",");
@@ -451,7 +514,7 @@
   }
   function snapshot(buf){
     const [group,partial]=new Uint32Array(buf,0,2),n=(buf.byteLength-8)/56;
-    if(![3,9,10,11,12].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
+    if(![3,5,9,10,11,12].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
     const cols=[new Float64Array(buf,8,n)];
     for(let k=0;k<12;k++)cols.push(new Float32Array(buf,8+n*(8+4*k),n));
     const result=analyze(cols,group);
