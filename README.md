@@ -1,4 +1,4 @@
-# Koitoyuu Scope · Windows x64 · 3.6.0
+# Koitoyuu Scope · Windows x64 · 3.6.1
 
 设备页支持补偿与前馈独立写入 Flash、六类一键测试。记录库支持确认后删除历史段。使用条件详见 docs/使用手册.md。
 
