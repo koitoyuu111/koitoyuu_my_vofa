@@ -13,7 +13,7 @@
     ["τff","前馈力矩","N·m",-0.5,0.5]
   ];
   function call(ep,action,expected=0,values=[]){
-    if(ep==null||ep!==epoch)throw Error("请先连接 USB JustFloat 和 App 3.7.0～3.8.0");
+    if(ep==null||ep!==epoch)throw Error("请先连接 USB JustFloat 和 App 3.7.0～3.9.0");
     return window.__TAURI__.core.invoke("mit_board",{epoch:ep,action,expected,values,confirmed:action!=="read"});
   }
   const read=ep=>call(ep,"read");
@@ -75,7 +75,7 @@
     for(const action of ["read","config","apply"])$("[data-"+action+"]").onclick=()=>run(action);
     const entry={body,paint,reset(){
       seq++;clearTimeout(timer);inputs.forEach((e,i)=>e.value=i?"0":"");
-      status.textContent=epoch==null?"请连接 App 3.7.0～3.8.0 · USB JustFloat":"请读取状态并确认组 12";
+      status.textContent=epoch==null?"请连接 App 3.7.0～3.9.0 · USB JustFloat":"请读取状态并确认组 12";
       paint();
     }};
     refresh();

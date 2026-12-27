@@ -337,15 +337,126 @@
     }
     return {group:12,n:t.length,runs,notes:["仅统计阶段 3 的连续采样，间隔达到 10 ms 时分段。时长按片段首末采样计算。力矩列为限流前请求值，电流列为绝对峰值。"]};
   }
+  // 两组共用方向归一化的切入指标。只使用连续的实测转速，不能由估速补洞。
+  function handoffMetrics(t,v,r,i,j,known,end){
+    const start=t[i],entry=v[i],dir=Math.sign(entry)||Math.sign(r[i])||1;
+    let b=i,low=dir*entry,high=low,peakAt=i,lowAt=i,target=null;
+    // 组 5 只上报内部斜坡，至少连续 120 ms 不变才作为参考平台。
+    let flat=i;
+    while(b<j&&t[b]-start<=1){
+      if(known&&r[b]!==r[i]){end="改目标";break;}
+      if(b>i&&r[b]!==r[b-1])flat=b;
+      if(target==null&&(known||t[b]-t[flat]>=.12)&&r[b]*dir>0)target=r[b];
+      if(target!=null&&r[b]!==target){end="参考变化";break;}
+      const y=dir*v[b];
+      if(t[b]-start<=.2&&y<low){low=y;lowAt=b;}
+      if(y>high){high=y;peakAt=b;}
+      b++;
+    }
+    const span=(t[b-1]-start)*1000;
+    let recovery=null,over=null;
+    if(target!=null){
+      const goal=Math.abs(target);
+      over=Math.max(0,100*(high/goal-1));
+      let inside=null;
+      for(let k=Math.max(lowAt,over>5?peakAt:i);k<b;k++){
+        if(Math.abs(v[k]-target)>.05*goal)inside=null;
+        else if(inside==null)inside=t[k];
+        if(inside!=null&&t[k]-inside>=.1-1e-9){recovery=1000*(inside-start);break;}
+      }
+    }
+    return {start,entry,target,span,low:dir*low,drop:Math.abs(entry)-low,
+      high:dir*high,peakMs:1000*(t[peakAt]-start),over,recovery,end};
+  }
+
+  // 4310 的编码器电角跨零展开后除以 14 极对。整圈等机械角采样，圆周去偏后做同步投影。
+  function smoOrders(c,i,j,mean,bias){
+    if(bias==null||Math.abs(mean)<30)return null;
+    const [, ,enc,err]=c,dir=Math.sign(mean),ord=[1,2,8,12,16,24];
+    const turns=new Float64Array(j-i);
+    for(let k=i+1;k<j;k++){
+      const step=dir*wrap((enc[k]-enc[k-1])/tau)/14;
+      if(step<-.0001||step>=1/48)return null;
+      turns[k-i]=turns[k-i-1]+step;
+    }
+    const count=Math.floor(turns[j-i-1]);
+    if(count<2||Math.abs(turns[j-i-1]*60/(c[0][j-1]-c[0][i])/Math.abs(mean)-1)>.1)return null;
+    const wave=new Float64Array(bins);
+    for(let p=1,l=0;l<count*bins;l++){
+      const x=l/bins;
+      while(p<turns.length&&(turns[p]<x||turns[p]<=turns[p-1]))p++;
+      if(p>=turns.length)return null;
+      const u=(x-turns[p-1])/(turns[p]-turns[p-1]),k=i+p;
+      const e=wrap(err[k-1]/tau+u*wrap((err[k]-err[k-1])/tau)-bias/360)*360;
+      if(Math.abs(e)>90)return null;
+      wave[l%bins]+=e/count;
+    }
+    return {count,amp:ord.map(m=>{
+      let a=0,b=0;
+      for(let k=0;k<bins;k++){const x=tau*m*k/bins;a+=wave[k]*Math.cos(x);b+=wave[k]*Math.sin(x);}
+      return 2*Math.hypot(a,b)/bins;
+    })};
+  }
+
+  // 组 5 未上报强拖目标和对齐阶段。以连续 50 ms 运动作为起点，再按 250 ms 均速判稳。
+  function smoSegments(t,v,i,j,base,measure){
+    const blocks=[];
+    for(let a=i,b;a<j;a=b){
+      b=a+1;while(b<j&&t[b]-t[a]<.25)b++;
+      blocks.push({a,b,mean:stats(v,a,b).mean});
+    }
+    let a=i,label="";
+    for(let k=0;k<blocks.length;k++){
+      const cur=blocks[k],p=blocks[Math.max(0,k-1)],q=blocks[Math.min(k+1,blocks.length-1)];
+      const delta=Math.abs(q.mean)-Math.abs(p.mean);
+      const stable=Math.max(Math.abs(q.mean-cur.mean),Math.abs(p.mean-cur.mean))<=Math.max(2,.012*Math.abs(cur.mean));
+      const next=base+(blocks.length<3?" 短段":stable?" 稳速":delta>0?" 升频":" 降速");
+      if(label&&label!==next){measure(a,cur.a,label);a=cur.a;}
+      label=next;
+    }
+    if(a<j)measure(a,j,label);
+  }
+
+  function handoffReport(c){
+    const [t,target,rpm,observer,ref,id,iq,d,q,integ,angle,torque,raw]=c,n=t.length;
+    const names=["非运行","对齐","强拖变速","强拖恒频","交接","闭环","反馈保护"];
+    const rows=[],events=[],notes=[],stage=Array.from(raw,Math.abs);
+    if(c.length!==13||stage.some(x=>!Number.isInteger(x)||x<60||x>66))throw Error("请核对组 13 交接阶段及通道顺序");
+    const gap=k=>t[k]<=t[k-1]||t[k]-t[k-1]>=.01;
+    const peak=(x,i,j)=>{const s=stats(x,i,j);return Math.max(Math.abs(s.lo),Math.abs(s.hi));};
+    let invalid=0;
+    for(let i=0,j;i<n;i=j){
+      j=i+1;
+      const code=stage[i];
+      if(raw[i]<0)invalid++;
+      if(code<62||code>65)continue;
+      while(j<n&&!gap(j)&&stage[j]===code){if(raw[j]<0)invalid++;j++;}
+      rows.push({label:names[code-60],start:t[i],ms:1000*(t[j-1]-t[i]),angle:angle[i]*360/tau,
+        id:peak(id,i,j),iq:peak(iq,i,j),d:peak(d,i,j),q:peak(q,i,j),integ:peak(integ,i,j),torque:peak(torque,i,j)});
+      if(rows.length>1000)throw Error("阶段变动过多，请截取单次试验");
+      if(code!==64||!i||gap(i)||![62,63].includes(stage[i-1]))continue;
+      let k=i;
+      while(k<n&&(raw[k]===64||raw[k]===65)&&!gap(k))k++;
+      const end=k===n?"录波结束":gap(k)?"时间断点":stage[k]===66?"反馈保护":raw[k]<0?"参考无效":names[stage[k]-60];
+      if(k>i)events.push(handoffMetrics(t,rpm,target,i,k,true,end));
+    }
+    if(invalid)notes.push("编码器无效 "+invalid+" 帧，电流表保留，切换测速不跨越无效帧。");
+    if(stage.includes(66))notes.push("检测到反馈保护停机，请核对失锁、持续掉速或交接超时。");
+    if(!events.length)notes.push("没有连续有效的强拖 → 交接边界，请从切入前开始录波。");
+    notes.push("CH10 是观测转子系转矩电流投影，单位 A。强拖期仅供参考，不能当作轴端力矩。");
+    return {group:13,n,rows,events,notes};
+  }
+
   // 组 5 的观测角与编码器角独立采样。只比较有效的同步帧，不跨阶段或断点拼接。
   function smoReport(c){
     const [t,obs,enc,delta,speed,ref,emf,stage,quality,reacq]=c;
     const n=t.length,turn=2*Math.PI,deg=180/Math.PI;
     const phase={50:"停机 / 校零",51:"I/F 强拖",52:"SMO 接管",53:"编码器对照",54:"观测关闭",55:"其他模式"};
-    const rows=[],notes=[],transitions=[];
+    const rows=[],notes=[],transitions=[],events=[],spectra=[];
+    let stationary=0;
     let skipped=0,invalid=0,used=0;
     if(c.length!==13||stage.some(x=>!Object.hasOwn(phase,x)))
-      throw Error("组 5 控制阶段无效。请使用 App 3.8.0 的组 5 录波，旧版 CH1 是 Park 角。");
+      throw Error("组 5 控制阶段无效。请使用 App 3.8.0～3.9.0 的组 5 录波，旧版 CH1 是 Park 角。");
     const gap=k=>t[k]<=t[k-1]||t[k]-t[k-1]>=.01;
     function measure(i,j,label){
       let sx=0,sy=0,ae=0,se=0,peak=0,mean=0,lock=0,events=0,e=0;
@@ -366,6 +477,10 @@
         bias:Math.hypot(sx,sy)<1e-6*count?null:Math.atan2(sy,sx)*deg,
         rms:Math.sqrt(ae/count),p95:err[Math.ceil(count*.95)-1],peak:err[count-1],
         speed:mean/count,speedRms:Math.sqrt(se/count),speedPeak:peak,emf:e/count,lock,events});
+      if(label.endsWith("稳速")){
+        const row=rows.at(-1),spec=smoOrders(c,i,j,row.speed,row.bias);
+        if(spec)spectra.push({label,start:t[i],...spec});
+      }
       if(rows.length>1000)throw Error("分段过多，请缩短录波或检查编码器链路");
     }
     for(let i=0,j;i<n;i=j){
@@ -377,25 +492,46 @@
       if(code<51||code>53){skipped++;continue;}
       if(enc[i]===-1||delta[i]===-4){invalid++;continue;}
       while(j<n&&stage[j]===code&&!gap(j)&&enc[j]!==-1&&delta[j]!==-4)j++;
+      if(code===51){
+        // 仅排除启动前缀的静止/低速对齐。已运行的切换掉速不应被剔除。
+        let a=i;
+        if(!i||gap(i)||![51,52].includes(stage[i-1])){
+          let k=i;
+          for(;k<j;k++){
+            if(Math.abs(ref[k])<30)a=k+1;
+            else if(t[k]-t[a]>=.05)break;
+          }
+          if(k===j&&a>i)a=j;
+        }
+        stationary+=a-i;used+=j-a;
+        smoSegments(t,ref,a,j,"I/F",measure);
+        continue;
+      }
       used+=j-i;
-      // 只在直接观测到 I/F → SMO 边界时划分交接期，避免把半途开始的录波误判为切入。
       if(code===52&&i>0&&!gap(i)&&stage[i-1]===51){
         let k=i;
         while(k<j&&t[k]-t[i]<.2-1e-9)k++;
         measure(i,k,"接管后首 200 ms");
-        if(k<j)measure(k,j,"闭环后续");
-      }else measure(i,j,phase[code]);
+        const end=j===n?"录波结束":gap(j)?"时间断点":stage[j]===52?"参考无效":phase[stage[j]];
+        events.push(handoffMetrics(t,ref,c[11],i,j,false,end));
+        if(k<j)smoSegments(t,ref,k,j,"闭环后续",measure);
+      }else if(code===52)smoSegments(t,ref,i,j,"SMO 接管",measure);
+      else measure(i,j,phase[code]);
     }
+    if(stationary)notes.push("已排除 "+stationary+" 帧启动静止及低速对齐，按实测转速幅值连续 50 ms 达到 30 RPM 估计运动起点。");
+    notes.push("组 5 按 250 ms 均速块估计升降频和稳速。阶次按 4310 的 14 极对展开编码器电角，至少两整圈，幅值为同步单峰值。");
+    if(events.length)notes.push("组 5 未记录最终指令。参考取首秒斜坡中持续 120 ms 不变的同向平台，不足时不报超调与恢复。");
     notes.push("角差为 SMO 减编码器，按最短电角差统计。偏置取圆周均值，P95 和峰值取绝对值。转速误差为估速减实测。");
-    if(!rows.some(r=>r.label==="SMO 接管"||r.label==="接管后首 200 ms"||r.label==="闭环后续"))notes.push("没有可用的 SMO 接管段。请核对控制阶段及编码器反馈。");
+    if(!rows.some(r=>r.label.startsWith("SMO 接管")||r.label==="接管后首 200 ms"||r.label.startsWith("闭环后续")))notes.push("没有可用的 SMO 接管段。请核对控制阶段及编码器反馈。");
     if(invalid)notes.push("已剔除 "+invalid+" 帧无效对照，请检查编码器健康状态与标定。");
     if(rows.some(r=>r.count<10))notes.push("部分片段少于 10 帧，统计值仅供定位瞬态。");
-    return {group:5,n,rows,transitions,used,invalid,skipped,notes};
+    return {group:5,n,rows,transitions,events,spectra,used,invalid,skipped,stationary,notes};
   }
 
   function analyze(c,group){
     const [t,r,v]=c,n=t.length;
     if(n<5||c.some(col=>col.length!==n||!col.every(Number.isFinite)))throw Error("记录过短、缺列或含有无效值");
+    if(group===13)return handoffReport(c);
     if(group===5)return smoReport(c);
     if(group===12)return mitRuns(c);
     if(group===11)return position(c);
@@ -494,12 +630,13 @@
     if(h.length===13&&h[0]==="time_s"&&h[1].includes("目标位置")&&h[2].includes("反馈位置")&&
        h[8].includes("请求力矩")&&h[11].includes("力矩常数")&&h[12].includes("MIT 阶段"))group=12;
     if(h[0]==="time_s"&&h.length===13){
+      if(h[1].includes("无感目标转速")&&h[11].includes("转矩电流投影")&&h[12].includes("无感交接阶段"))group=13;
       if(h[2].includes("Park实际电角度")||h[3].includes("SMO闭环转速差"))
-        throw Error("旧组 5 的 CH1 为 Park 角，无法还原编码器实测电角度。请用 3.8.0 重录。");
+        throw Error("旧组 5 的 CH1 为 Park 角，无法还原编码器实测电角度。请用 3.9.0 重录。");
       if(h[1].includes("SMO观测电角度")&&h[2].includes("编码器实测电角度")&&
          h[3].includes("最短电角差")&&h[7].includes("SMO控制阶段"))group=5;
     }
-    if(!group)throw Error("请选择默认通道名的滑模观测、MIT 阻抗、位置诊断、速度环、齿槽对照、编码器诊断或 20 kHz 阶跃 CSV");
+    if(!group)throw Error("请选择默认通道名的滑模观测、无感交接、MIT 阻抗、位置诊断、速度环、齿槽对照、编码器诊断或 20 kHz 阶跃 CSV");
     const c=h.map(()=>new Float64Array(lines.length));
     for(let k=0;k<lines.length;k++){
       const cells=lines[k].split(",");
@@ -514,7 +651,7 @@
   }
   function snapshot(buf){
     const [group,partial]=new Uint32Array(buf,0,2),n=(buf.byteLength-8)/56;
-    if(![3,5,9,10,11,12].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
+    if(![3,5,9,10,11,12,13].includes(group)||!Number.isInteger(n))throw Error("缓冲区格式错误");
     const cols=[new Float64Array(buf,8,n)];
     for(let k=0;k<12;k++)cols.push(new Float32Array(buf,8+n*(8+4*k),n));
     const result=analyze(cols,group);

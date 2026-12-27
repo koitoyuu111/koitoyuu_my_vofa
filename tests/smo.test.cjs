@@ -53,3 +53,38 @@ test("组 5 预设提供六位状态色，PLL 默认值与固件一致",()=>{
  assert.equal(Foc4310.CMD_CATALOG.find(c=>c.id===0x6a).defVal,58.8);
  assert.equal(Foc4310.CMD_CATALOG.find(c=>c.id===0x6b).defVal,5240);
 });
+
+test("组 5 剔除启动静止，识别稳速并从跨零电角中提取二阶、十二阶幅值",()=>{
+ const rows=Array.from({length:3500},(_,i)=>{
+   const a=Math.max(0,i-200)/1000*3*2*Math.PI,angle=a*14%(2*Math.PI);
+   const e=i<200?2.8:(4*Math.sin(2*a)+1.5*Math.sin(12*a))*Math.PI/180;
+   return [i/1000,(angle+e+2*Math.PI)%(2*Math.PI),angle,e,180,i<200?0:180,3,51,.01,0,0,0,-1];
+ });
+ const z=csv(rows);
+ assert.equal(z.stationary,200);assert.equal(z.used,3300);
+ assert(z.rows[0].peak<6);assert.equal(z.events.length,0);
+ assert(Math.abs(z.spectra[0].amp[1]-4)<.01);
+ assert(Math.abs(z.spectra[0].amp[3]-1.5)<.015);
+});
+test("组 13 正反转、目标变化、反馈保护与无效编码器",()=>{
+ const h="time_s,"+Foc4310.GROUPS[13].channels.map(c=>c[0]).join(",");
+ for(const dir of [1,-1]){
+  const rows=Array.from({length:550},(_,i)=>[i/1000,dir*200,dir*(i<120?170:i<180?100:i<240?220:200),
+    200,200,.12,.23,.34,.45,.01,.1,.04,i<100?62:i<200?64:i===549?66:65]);
+  const run=()=>M.csv([h,...rows].join("\n"));
+  const z=run(),e=z.events[0];
+  assert.equal(e.drop,70);assert.equal(e.high,dir*220);assert(Math.abs(e.over-10)<.001);
+  assert.equal(e.end,"反馈保护");assert(Math.abs(e.recovery-140)<1e-6);
+  assert.equal(z.rows[1].d,.34);assert.equal(z.rows[1].q,.45);
+  rows[225][1]=0;assert.equal(run().events[0].end,"改目标");
+  rows[125][12]=-64;assert.equal(run().events[0].end,"参考无效");assert.equal(run().events[0].recovery,null);
+  rows[100][12]=-64;assert.equal(run().events.length,0);
+ }
+});
+test("组 5 无参考平台时保留短接管的掉速，不猜最终转速",()=>{
+ const rows=Array.from({length:300},(_,i)=>row(i,i>=100&&i<200?52:51));
+ rows[140][5]=-110;
+ const z=csv(rows);
+ assert.equal(z.events[0].drop,90);assert.equal(z.events[0].target,null);
+ assert.equal(z.events[0].over,null);assert.equal(z.events[0].end,"I/F 强拖");
+});

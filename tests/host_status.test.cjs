@@ -371,6 +371,12 @@ test("4310 handshake corrects a saved group 5 to board group 0 without changing 
   assert.equal(calls[4].args.args.action,"switch");
   assert.equal(calls[4].args.args.group,5);
   assert.equal(calls[5].cmd,"query_foc_status");
+  assert.equal(await ctrl.switchVofaGroup(13,true),false);
+  assert.equal(profile.operating_mode,"grp_5");
+  version=30900;
+  assert.equal(await ctrl.switchVofaGroup(13,true),true);
+  assert.equal(profile.channels[11].alias,"sl_phase");
+  assert.equal(profile.operating_mode,"grp_13");
   await ctrl.switchVofaGroup(0,true);
   assert.equal(profile.channels[0].name,"我的频率");
   assert.equal(profile.channels[0].alias,"ol_fe");

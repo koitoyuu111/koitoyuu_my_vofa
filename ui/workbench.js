@@ -55,9 +55,18 @@
     const primary = visibleKeys(0);
     const secondary = visibleKeys(1);
     const g = window.Foc4310.GROUPS.find(g=>g.key===profile.operating_mode)||window.Foc4310.GROUPS[3];
-    if(g.id===4||g.id===5||g.id===11||g.id===12){
+    if(g.id===4||g.id===5||g.id===11||g.id===12||g.id===13){
       const pane=(id,title,y,h,ids)=>({id,title,type:"plot",x:0,y,w:8,h,z:y+1,autoChannels:false,autoY:true,
         channels:ids.map(i=>"CH"+i),hiddenChannels:profile.channels.map(c=>c.index).filter(i=>!ids.includes(i)).map(i=>"CH"+i)});
+      if(g.id===13)return [{id:"wb_main",presetGroup:13,name:"无感交接",tiles:[
+        pane("t_plot_main","目标 · 实测 · 观测 · 斜坡 / RPM",0,3,[0,1,2,3]),
+        pane("t_plot_dq","实测与参考 Id、Iq / A",3,3,[4,5,6,7]),
+        pane("t_plot_torque","转矩电流投影 · 速度积分 / A",6,2,[10,8]),
+        {id:"t_modes",type:"mode_bar",title:"模式切换（切模式必失能）",x:8,y:0,w:4,h:2,z:10},
+        {id:"t_group_controls",type:"preset",title:"无感交接参数",x:8,y:2,w:4,h:4,z:11},
+        {id:"t_group_values",type:"value",title:"关键遥测",x:8,y:6,w:4,h:2,z:12,
+          channels:commands.monitors[13].map(i=>"CH"+i)}
+      ]}];
       if(g.id===5)return [{id:"wb_main",presetGroup:5,name:"滑模观测",tiles:[
         pane("t_plot_main","SMO · 编码器实测电角 / rad",0,3,[0,1]),
         pane("t_plot_err","最短电角差 / rad",3,2,[2]),
@@ -965,6 +974,10 @@
           const col = meta ? meta.color : "#38BDF8";
           const v = vals[k];
           let hint="";
+          if(prof?.operating_mode==="grp_13"&&vals.CH11<0){
+            if(k==="CH1")hint="编码器无效";
+            if(k==="CH11")hint=meta?.enum_map?.[-v]?.label||"参考无效";
+          }
           if(prof?.operating_mode==="grp_5"){
             const stage=vals.CH6;
             if(Number.isFinite(stage)&&(!Number.isInteger(stage)||stage<50||stage>55))hint="核对固件与组号";
@@ -1175,7 +1188,7 @@
       gridEl.dataset.page=JSON.stringify([currentGroup()?.key,page?.id]);
       const scroll=scrollOffsets.get(gridEl.dataset.page)||0;
       for(const id of ["wbSweep","wbEndSweep"])document.getElementById(id).hidden=currentGroup()?.key!=="grp_3";
-      document.getElementById("wbSmoLab").hidden=currentGroup()?.id!==5;
+      document.getElementById("wbSmoLab").hidden=![5,13].includes(currentGroup()?.id);
       document.getElementById("wbMit").hidden=currentGroup()?.id!==12;
       document.getElementById("wbServo").hidden=![4,11].includes(currentGroup()?.id);
       document.getElementById("wbStep").hidden=currentGroup()?.key!=="grp_2";

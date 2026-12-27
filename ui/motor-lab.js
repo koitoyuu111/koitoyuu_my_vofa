@@ -115,7 +115,7 @@
       try{
         const x=await window.__TAURI__.core.invoke("encoder_fit",{epoch:ep,action:write?"cogApply":"cogRead",expected:prev?.tag??0,values,confirmed:write});
         if(ep!==epoch)return;
-        if(![30400,30500,30501,30600,30700,30800].includes(x?.version)||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
+        if(![30400,30500,30501,30600,30700,30800,30900].includes(x?.version)||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
           throw Error("请核对固件版本和板端回读");
         if(write&&(Math.abs(x.ratio-values[0])>1e-5||Math.abs(x.delayUs-values[1])>.01))
           throw Error("读回值与设定不一致，请重新读取");
@@ -195,7 +195,7 @@
     add("h3","阶跃响应");
     add("p","电流组读回 20 kHz 捕获后，曲线下方自动显示指标。这里也可打开已保存的阶跃 CSV。");
     add("h3","滑模观测对照");
-    add("p","读取组 5 或单份 App 3.8.0 全通道 CSV，比较强拖、接管后首 200 ms 与后续闭环的电角差和转速误差。");
+    add("p","组 5 查看电角差、机械阶次与接管瞬态，组 13 查看交接阶段、转矩电流和速度积分。可读取当前组或单份全通道 CSV。");
     add("h3","MIT 阻抗");
     add("p","读取组 12 或默认通道名 CSV，按阶段 3 分段查看目标、增益和各项峰值。");
     add("h3","位置伺服");
@@ -209,10 +209,24 @@
   }
   function render(z,name){
     body.replaceChildren();
-    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",5:"滑模观测",9:"齿槽对照",10:"编码器诊断",11:"位置诊断",12:"MIT 阻抗"})[z.group];
+    status.textContent=name+"　·　"+z.n.toLocaleString()+" 帧　·　"+({2:"电流阶跃",3:"速度环",5:"滑模观测",9:"齿槽对照",10:"编码器诊断",11:"位置诊断",12:"MIT 阻抗",13:"无感交接"})[z.group];
     report=status.textContent+"\n"+z.notes.join("\n")+"\n";
     window.EncoderLab.update(z);
+    if(z.events?.length){
+      table("接管瞬态　·　RPM / ms",["切入 s","入速","最低","掉速","参考","峰值","超调","恢复 ms","观察 ms","段尾"],
+        z.events.map(r=>[fmt(r.start,4),f(r.entry),f(r.low),f(r.drop),f(r.target),f(r.high),pct(r.over),f(r.recovery),f(r.span),r.end]));
+      add("p","沿切入方向计算。掉速取首 200 ms 相对入速的最大回落。峰值看首秒，恢复为极值后首次连续 100 ms 保持在参考 ±5% 内的起点。提前退出只统计已有帧。");
+    }
+    if(z.group===13){
+      if(z.rows.length)table("交接电流绝对峰值　·　A",["阶段","起点 s","跨度 ms","初始角 °","Id","Iq","Id 参考","Iq 参考","速度积分","转矩投影"],
+        z.rows.map(r=>[r.label,fmt(r.start,4),f(r.ms),f(r.angle),...[r.id,r.iq,r.d,r.q,r.integ,r.torque].map(x=>fmt(x,4))]));
+      for(const note of z.notes)add("p",note);
+      get("[data-copy]").disabled=!z.rows.length;
+      return;
+    }
     if(z.group===5){
+      if(z.spectra.length)table("稳速电角误差 · 机械阶次幅值 / °",["阶段","起点 s","整圈","1 阶","2 阶","8 阶","12 阶","16 阶","24 阶"],
+        z.spectra.map(r=>[r.label,fmt(r.start,4),r.count,...r.amp.map(f)]));
       add("p","有效对照 "+z.used.toLocaleString()+" 帧　·　参考无效 "+z.invalid.toLocaleString()+" 帧　·　停机或非观测 "+z.skipped.toLocaleString()+" 帧");
       if(z.rows.length){
         table("电角误差　·　°",["阶段","起点 s","跨度 ms","帧数","偏置","RMS","P95","峰值"],

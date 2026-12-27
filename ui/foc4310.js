@@ -457,6 +457,30 @@
           0:{label:"未配置",color:"#888"},1:{label:"已配置",color:"#559"},2:{label:"等待",color:"#c88220"},
           3:{label:"输出",color:"#098"},4:{label:"到期",color:"#888"},5:{label:"保护停机",color:"#c43"}}]
       ],math:[],stateCh:null,umagCh:null
+    },
+    {
+      id:13,key:"grp_13",name:"组13: 无感交接",shortName:"无感交接",
+      plots:[{id:"plot_1",title:"目标 · 实测 · 观测 · 斜坡",y_label:"RPM",height_weight:1},
+        {id:"plot_2",title:"换相系电流",y_label:"A",height_weight:1},
+        {id:"plot_3",title:"转子系转矩电流与积分",y_label:"A",height_weight:1}],
+      channels:[
+        ["无感目标转速","sl_target","RPM",true,"plot_1",true,1],
+        ["编码器实测转速","sl_enc","RPM",true,"plot_1",true,1],
+        ["SMO观测转速","sl_rpm","RPM",true,"plot_1",true,1],
+        ["速度斜坡","sl_ref","RPM",true,"plot_1",false,1],
+        ["实测 Id","id","A",true,"plot_2",false,3],
+        ["实测 Iq","iq","A",true,"plot_2",false,3],
+        ["参考 Id","id_ref","A",true,"plot_2",false,3],
+        ["参考 Iq","iq_ref","A",true,"plot_2",false,3],
+        ["速度积分","sl_integral","A",true,"plot_3",true,4],
+        ["剩余对齐角","sl_offset","rad",false,"none",true,3],
+        ["转矩电流投影","rotor_iq","A",true,"plot_3",true,4],
+        ["无感交接阶段","sl_phase","",false,"none",true,0,"enum",{
+          60:{label:"非运行",color:"#777777"},61:{label:"对齐",color:"#a78320"},
+          62:{label:"变速",color:"#ca8220"},63:{label:"恒频",color:"#337eb0"},
+          64:{label:"交接",color:"#7750ce"},65:{label:"闭环",color:"#008870"},
+          66:{label:"反馈保护",color:"#c34232"}}]
+      ],math:[],stateCh:null,umagCh:null
     }
   ];
 
@@ -480,7 +504,7 @@
     { id: 0x20, symbol: "CMD_ID_TGT", name: "Id 目标电流 A (±1.5)", defVal: 0 },
     { id: 0x21, symbol: "CMD_IQ_TGT", name: "Iq 目标电流 A (±1.5)", defVal: 0.2 },
     { id: 0x30, symbol: "CMD_ENC_EN", name: "编码器使能 (0/1)", defVal: 1 },
-    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~12)", defVal: 3 },
+    { id: 0x31, symbol: "CMD_VOFA_GRP", name: "VOFA 显示组 (0~13)", defVal: 3 },
     { id: 0x32, symbol: "CMD_SPD_EN", name: "速度外环开关 (0/1)", defVal: 1 },
     { id: 0x33, symbol: "CMD_ENC_WIN", name: "转速低通截止 fc Hz", defVal: 280 },
     { id: 0x34, symbol: "CMD_ANG_KP", name: "角度环 Kp (rpm/rad)", defVal: 100 },
@@ -1005,7 +1029,7 @@
     // Keep the current mapping until the backend commits the recording boundary.
     let switching = false;
     function canFollow(){
-      return window.SignalGroups?.auto() && /^grp_(?:[0-9]|10|11|12)$/.test(getProfile()?.operating_mode);
+      return window.SignalGroups?.auto() && /^grp_(?:[0-9]|10|11|12|13)$/.test(getProfile()?.operating_mode);
     }
     async function switchVofaGroup(grpIdx, sendToMcu, confirmedEpoch=null) {
       const previous = getProfile();
@@ -1024,11 +1048,12 @@
       try {
         await deps.beforeGroup?.();
         if(align && epoch!==confirmedEpoch) return false;
-        if((online||align)&&grpIdx===5){
+        if((online||align)&&(grpIdx===5||grpIdx===13)){
           const session=epoch;
           const info=await invoke("tune_board",{epoch,action:"smo_version",before:[],values:[],confirmed:false});
           if(epoch!==session)return false;
-          if(info.version!==30800)throw Error("组 5 编码器对照需要 App 3.8.0。旧固件 CH1 为 Park 角。");
+          if(grpIdx===13&&info.version!==30900)throw Error("无感交接需要 4310 App 3.9.0。");
+          if(![30800,30900].includes(info.version))throw Error("组 5 编码器对照需要 App 3.8.0～3.9.0。旧固件 CH1 为 Park 角。");
         }
         if(online&&grpIdx===12)await window.MitLab.read(epoch);
         if(online&&grpIdx===11)await window.ServoLab.read(epoch);
