@@ -394,41 +394,40 @@
         <!-- ================= PAGE 0: SYNEX-STYLE PERSONAL WORKBENCH ================= -->
         <section class="page-view wb-page active" id="page-workbench">
           <div class="wb-toolbar">
-            <div class="wb-tools wb-pages">
-              <label class="wb-workspace">工作区<select id="wbWorkspace" title="切换工作区及上报组，不切换电机模式"></select></label>
-              <div class="wb-tabs-wrap"><div id="wbPageTabs"></div></div>
-              <button class="btn" id="wbHardware" title="打开启动诊断、分组参数和示波控件">硬件调试</button>
-              <button class="btn" id="newWorkspace" title="在当前组新建工作区">＋ 工作区</button>
-            </div>
-            <div class="wb-tools wb-bw-bar" title="在任意工作区直接下发电流环带宽 0x44 (20~2000 Hz)">
-              <span>电流带宽</span>
-              <input id="wbCurBwInp" class="mono" type="number" min="20" max="2000" step="any" value="800" />
-              <span>Hz</span>
-              <button class="btn" id="wbCurBwSend">设</button>
-            </div>
-            <div class="wb-tools wb-tests">
-              <button class="btn" id="wbSweep" hidden>速度扫频</button><button class="btn" id="wbEndSweep" hidden title="结束扰动，保持基础转速">撤销扫频</button>
+            <label class="wb-workspace">工作区<select id="wbWorkspace" title="切换工作区及上报组，不切换电机模式"></select></label>
+            <div class="wb-tabs-wrap"><div id="wbPageTabs"></div></div>
+            <div class="wb-actions">
               <button class="btn" id="wbBench">一键测试</button>
-              <button class="btn" id="wbMotorLab" title="阶跃 · 机械阶次 · 齿槽对照">性能分析</button>
+              <button class="btn" id="koAddBtn" popovertarget="koAdd">＋ 添加</button>
+              <button class="btn" id="koToolsBtn" popovertarget="koTools">更多 ▾</button>
+            </div>
+            <div popover id="koAdd" class="ko-menu">
+              <strong>添加控件</strong>
+              <button class="btn" id="btnWbQuickAddPlot">波形</button>
+              <button class="btn" id="wbCustom">自定义控件</button>
+              <button class="btn" id="btnWbQuickAddSlider">滑条</button>
+              <button class="btn" id="btnWbQuickAddBtn">按钮</button>
+              <button class="btn" id="wbCmdLibrary">指令库</button>
               <button class="btn" id="wbServo" hidden>位置伺服</button>
               <button class="btn" id="wbStep" hidden title="定位或添加阶跃捕获控件">阶跃捕获</button>
             </div>
-            <div class="wb-tools wb-edit">
-              <button class="btn btn-primary" id="wbCmdLibrary">指令库</button>
-              <button class="btn" id="wbCustom">＋ 自定义控件</button>
-              <button class="btn" id="btnWbQuickAddPlot">＋ 波形</button>
-              <button class="btn" id="koToolsBtn" popovertarget="koTools">管理 ▾</button>
-              <div popover id="koTools" class="ko-menu">
-                <strong>工作台页面</strong>
-              <button class="btn" id="btnWbAddPage" title="新建工作台页面">新建页面</button>
-              <button class="btn" id="btnWbDelPage" title="删除当前工作台页面">删除页面</button>
-                <strong>添加控件</strong>
-              <button class="btn" id="btnWbQuickAddSlider">+ 滑条</button>
-              <button class="btn" id="btnWbQuickAddBtn">+ 按钮</button>
+            <div popover id="koTools" class="ko-menu">
+              <strong>调试</strong>
+              <button class="btn" id="wbMotorLab" title="阶跃 · 机械阶次 · 齿槽对照">性能分析</button>
+              <button class="btn" id="wbHardware" title="打开启动诊断、分组参数和示波控件">硬件调试</button>
+              <button class="btn" id="wbSweep" hidden>速度扫频</button>
+              <button class="btn" id="wbEndSweep" hidden title="结束扰动，保持基础转速">撤销扫频</button>
+              <div class="wb-bw-bar" title="下发电流环带宽 0x44 (20~2000 Hz)">
+                <label for="wbCurBwInp">电流带宽</label>
+                <input id="wbCurBwInp" class="mono" type="number" min="20" max="2000" step="any" value="800" />
+                <span>Hz</span>
+                <button class="btn" id="wbCurBwSend">设</button>
               </div>
-            </div>
-            <div class="wb-tools wb-export">
-              <button class="btn btn-primary" id="btnWbSaveAllCsv" title="将当前缓冲中收到的全部历史帧与全部通道完整保存为 CSV">全通道 CSV</button>
+              <strong>工作区</strong>
+              <button class="btn" id="btnWbAddPage" title="在当前组新建工作区">新建页面</button>
+              <button class="btn" id="btnWbDelPage" title="删除当前工作台页面">删除页面</button>
+              <strong>导出</strong>
+              <button class="btn" id="btnWbSaveAllCsv" title="将当前缓冲中收到的全部历史帧与全部通道完整保存为 CSV">全通道 CSV</button>
               <button class="btn" id="btnWbPrint" title="打印当前工作台波形与数据">打印</button>
             </div>
           </div>

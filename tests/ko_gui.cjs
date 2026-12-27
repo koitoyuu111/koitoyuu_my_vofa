@@ -189,7 +189,7 @@ async function main() {
       assert.equal(commands.length,0);
       await click('.rail-btn[data-page="workbench"]');
       for(const kind of ["lamp","hist"]){
-        await click("#wbCustom");await click('.cmd-editor [data-tool="'+kind+'"]');
+        await click("#koAddBtn");await click("#wbCustom");await click('.cmd-editor [data-tool="'+kind+'"]');
         await click(".cmd-editor [data-save]");
       }
       await sleep(450);
@@ -198,7 +198,7 @@ async function main() {
       assert.equal(commands.length,0);
       await snap("histogram");
       console.log("PASS idle debounce, cancel on navigation, light and histogram widgets");
-      await click("#wbCustom");
+      await click("#koAddBtn");await click("#wbCustom");
       await page.fill(".cmd-editor [data-template]","D2 {value:u8}");
       await page.selectOption(".cmd-editor [data-kind]","toggle");
       await page.fill(".cmd-editor [data-max]","1");

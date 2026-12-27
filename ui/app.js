@@ -1671,12 +1671,13 @@ printf("[MotorID] Rs=%.4f Ohm, Ls=%.6f H, Flux=%.5f Wb\\r\\n", rs, ls, flux);`,
       menuOrigin.classList.remove("open");
     });
 
-    for(const id of ["koReplay","koTools"]) {
+    for(const id of ["koReplay","koTools","koAdd"]) {
       const menu=document.getElementById(id);
       menu.addEventListener("beforetoggle",e=>{
         if(e.newState!=="open") return;
         const b=document.getElementById(id+"Btn").getBoundingClientRect();
         menu.style.top=b.bottom+6+"px";
+        if(id!=="koReplay") menu.style.maxHeight=Math.max(90,innerHeight-b.bottom-14)+"px";
         menu.style.left=Math.max(6,Math.min(innerWidth-230,b.left))+"px";
       });
       menu.addEventListener("click",e=>{

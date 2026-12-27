@@ -68,7 +68,7 @@ async function main() {
     await page.waitForSelector('[data-group="grp_10"][aria-pressed=true]');
     await snap("group10");
     await click('[data-group="grp_3"]');
-    await click("#wbMotorLab");
+    await click("#koToolsBtn");await click("#wbMotorLab");
     await click("#motorLab [data-buffer]");
     await page.waitForFunction(()=>document.querySelector("#motorLab table")||document.querySelector(".ml-status").textContent!=="正在读取原始采样…");
     console.log("buffer",await page.locator(".ml-status").textContent());
@@ -164,12 +164,12 @@ async function main() {
     await page.fill('.sg-list label:last-child input:first-of-type',"实际电压");
     await click('.signal-editor button[type=submit]');
     await page.waitForSelector('[data-group="custom_11"][aria-pressed=true]');
-    await click("#newWorkspace");
+    await click("#koToolsBtn");await click("#btnWbAddPage");
     await page.waitForSelector(".wb-page-tab:nth-child(2).active");
     await page.locator(".wb-page-tab.active").dblclick();
     await page.fill(".wb-rename","验证页");
     await page.keyboard.press("Enter");
-    await click("#wbCustom");await page.fill(".cmd-editor [data-template]","A5 {value:u8}");
+    await click("#koAddBtn");await click("#wbCustom");await page.fill(".cmd-editor [data-template]","A5 {value:u8}");
     await page.selectOption(".cmd-editor [data-spin]","step");
     await click(".cmd-editor [data-save]");
     await click('[data-group="grp_3"]');

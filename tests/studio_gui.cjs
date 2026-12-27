@@ -86,7 +86,7 @@ async function main() {
     assert.equal(await page.locator('.fs-channel-list input[value^="CH"]').count(),16);
     assert.match(await page.innerText(".fs-signals"),/输入电压/);
     await click(".fs-channel-list header button");
-    await click("#newWorkspace");
+    await click("#koToolsBtn");await click("#btnWbAddPage");
     await page.waitForSelector(".wb-page-tab:nth-child(2).active");
     await page.locator(".wb-page-tab.active").dblclick();
     await page.fill(".wb-rename","通用台");
@@ -399,7 +399,7 @@ async function main() {
       console.log("PASS",id,"visibility, wheel, pan, selection, reset, fullscreen, stacked and shared axes");
     }
     await click('.rail-btn[data-page="workbench"]');
-    await click("#wbHardware");
+    await click("#koToolsBtn");await click("#wbHardware");
     await page.waitForSelector(".wb-read-hw");
     await click(".wb-read-hw");
     assert.match(await page.locator(".wb-startup").innerText(),/未连接/);
@@ -498,7 +498,7 @@ async function main() {
     await angle.fill("90");
     await page.selectOption('.cmd-row[data-cid="87"] select',"rad");
     assert.ok(Math.abs(Number(await angle.inputValue())-Math.PI/2)<1e-9);
-    await click("#wbCmdLibrary");
+    await click("#koAddBtn");await click("#wbCmdLibrary");
     assert.equal(await page.locator(".cmd-list button").count(),65);
     await snap("command-library");
     await page.fill('.cmd-editor input[type="search"]',"POS_TGT");
@@ -509,7 +509,7 @@ async function main() {
     await sleep(220);
     await workspace(3);
     assert.equal(await page.locator(".cmd-tile").count(),0);
-    await click("#wbCustom");
+    await click("#koAddBtn");await click("#wbCustom");
     await page.fill(".cmd-editor [data-title]","Loopback");
     await page.keyboard.press("g");
     assert.equal(await page.locator(".sc-expanded").count(),0);
@@ -530,7 +530,7 @@ async function main() {
     await workspace(3);
     assert.match(await page.innerText(".cmd-tile .cmd-preview"),/A5 0C 01 02/);
     for (const [kind,pattern] of [["slider","11 {value:u8}"],["toggle","12 {value:u8}"],["button","AA 55 77"]]) {
-      await click("#wbCustom");
+      await click("#koAddBtn");await click("#wbCustom");
       await page.fill(".cmd-editor [data-template]",pattern);
       await page.selectOption(".cmd-editor [data-kind]",kind);
       if(kind==="toggle") await page.fill(".cmd-editor [data-max]","1");
@@ -797,7 +797,7 @@ async function main() {
     await click("#btnWbAddPage");
     if(await page.isVisible("#koTools"))await click("#koToolsBtn");
     for(const kind of ["gauge","bar","toggle","slider","button","readout"]){
-      await click("#wbCustom");
+      await click("#koAddBtn");await click("#wbCustom");
       await click('.cmd-editor [data-tool="'+kind+'"]');
       if(kind==="gauge"){
         await page.fill(".cmd-editor [data-cols]","5");

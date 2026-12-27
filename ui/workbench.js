@@ -1205,7 +1205,6 @@
       document.getElementById("wbCustom").onclick=()=>editCommand(null);
       document.getElementById("wbHardware").onclick=openDiagnostics;
       const btnAddPage = document.getElementById("btnWbAddPage");
-      document.getElementById("newWorkspace").onclick=()=>btnAddPage.click();
       if (btnAddPage) {
         btnAddPage.addEventListener("click", () => {
           const pages = ensurePages();
