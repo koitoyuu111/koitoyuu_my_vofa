@@ -88,3 +88,20 @@ test("组 5 无参考平台时保留短接管的掉速，不猜最终转速",()=
  assert.equal(z.events[0].drop,90);assert.equal(z.events[0].target,null);
  assert.equal(z.events[0].over,null);assert.equal(z.events[0].end,"I/F 强拖");
 });
+
+test("组 13 交还与保护只回溯连续有效帧，旧工程保留自定义项",()=>{
+ const p={operating_mode:"grp_13",channels:[]};
+ p.channels[11]={alias:"sl_phase",enum_map:{65:{label:"闭环实测"}}};
+ Foc4310.upgradeSmo(p);
+ assert.equal(p.channels[11].enum_map[65].label,"闭环实测");
+ assert.equal(p.channels[11].enum_map[76].label,"低速确认超时");
+ const h="time_s,"+Foc4310.GROUPS[13].channels.map(c=>c[0]).join(",");
+ const rows=Array.from({length:220},(_,i)=>[i/1000,200,180,190,200,.1,i===99?9:i===170?2:.2,.2,.3,.1,.05,.04,
+   i<150?65:i<200?67+Math.floor((i-150)/13):-76]);
+ const read=()=>M.csv([h,...rows].join("\n"));
+ const z=read();assert.equal(z.faults.length,1);
+ assert.equal(z.faults[0].before.peak,2);assert.equal(z.faults[0].before.label,"低速确认");
+ assert.equal(z.faults[0].before.rpm,180);assert.equal(z.rows.length,5);
+ rows[199][12]=-70;assert.equal(read().faults[0].before,null);
+ rows[199][12]=70;rows.splice(179,21);assert.equal(read().faults[0].before,null);
+});

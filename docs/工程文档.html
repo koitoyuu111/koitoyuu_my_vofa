@@ -11,9 +11,10 @@ td,th{padding:8px 10px;vertical-align:top;border-bottom:1px solid #d8dace}th{bac
 td:first-child{color:#126554;font-weight:600;min-width:86px}code{font: .94em Consolas,monospace;color:#13634d;overflow-wrap:anywhere}
 @media(max-width:820px){main{display:block;padding:18px}nav{position:static;max-height:none;margin-bottom:32px}}
 @media print{body{background:white;font-size:11pt}nav{display:none}main{display:block;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2,h3{break-after:avoid}}
-</style><main><nav><b>koitoyuu / 4310</b><a href="#section0">无感交接与机械阶次 · 3.9.0</a><a href="#section1">滑模观测 · 3.8.0</a><a href="#section2">MIT 模式与布局迁移</a><a href="#section3">1. 系统边界与目录</a><a href="#section4">2. 工程文件契约</a><a href="#section5">3. 开发与验收</a><a href="#section6">4. 全界面设计提案</a></nav><article><h1>Koitoyuu Scope 工程文档 · 3.9.0</h1>
-<h2 id="section0">无感交接与机械阶次 · 3.9.0</h2>
-<p>组 13 仅在 0x70 第 0 页返回 30900 时在线切入，组 5 同时兼容 30800。Rust 的状态解析、切组、分组缓冲与分析快照均识别 13。project.js 将旧工程的本地组移至 14 起。工作区 13 与组 5 共用只读「滑模分析」入口。</p>
+</style><main><nav><b>koitoyuu / 4310</b><a href="#section0">无感交接与机械阶次 · 3.9.1</a><a href="#section1">滑模观测 · 3.8.0</a><a href="#section2">MIT 模式与布局迁移</a><a href="#section3">1. 系统边界与目录</a><a href="#section4">2. 工程文件契约</a><a href="#section5">3. 开发与验收</a><a href="#section6">4. 全界面设计提案</a></nav><article><h1>Koitoyuu Scope 工程文档 · 3.9.1</h1>
+<h2 id="section0">无感交接与机械阶次 · 3.9.1</h2>
+<p>组 13 仅在 0x70 第 0 页返回 30900 或 30901 时在线切入，组 5 同时兼容 30800。Rust 的状态解析、切组、分组缓冲与分析快照均识别 13。project.js 将旧工程的本地组移至 14 起。工作区 13 与组 5 共用只读「滑模分析」入口。</p>
+<p>组 13 保留原通道顺序。67～70 是正常退出阶段，66 及 71～76 是停机码。faults 根据录波中的阶段边界提取前 100 ms 内连续有效数据，停机帧不参与峰值。新旧配置合并枚举时保留用户标签。</p>
 <p>motor-analysis.js 中 handoffReport 使用 CH11 的绝对值提取阶段，负值中断反馈统计。handoffMetrics 负责两组按方向统计掉速、超调和恢复。smoSegments 根据相邻 250 ms 均速块差值估计变速，门限取 2 RPM 和当前均速幅值的 1.2% 中较大者。smoOrders 用 14 极对展开电角，按机械角对齐，去除圆周均值再取同步幅值。无效帧、时间倒退、重复或间隔达到 10 ms 时分段。CSV 与当前工作区走同一分析入口。</p>
 <h2 id="section1">滑模观测 · 3.8.0</h2>
 <p>组 5 的 CH1 固定绑定 enc_th，CH2 为 rad，CH6 由原鉴相电压改为阶段枚举。在线切组时用 0x70 查询第 0 页核对版本。当前组快照与单份全通道 CSV 都经过 motor-analysis.js 的 smoReport，在 Worker 中校验阶段、编码器有效性及角差一致性。保留旧组 5 自定义页面和配色，对旧版内置波形布局进行迁移。旧记录没有独立角度，不能用于新版分析。</p>
@@ -22,12 +23,12 @@ td:first-child{color:#126554;font-weight:600;min-width:86px}code{font: .94em Con
 <h3>设备配置与测试</h3>
 <p>ui/bench.js 负责 USB 会话失效、操作确认、采集窗口和结果面板。ui/bench-metrics.js 复用 motor-analysis.js，按原始快照计算。src-tauri/src/bench.rs 由 tuning.rs 引入，校验 203、204 页以及补偿事务，停止可抢占分页。recording.rs 通过 record_action 的 delete 操作按 ID 删除，拒绝活动记录与非法路径。</p>
 <h3>位置角度输入</h3>
-<p>组 4 目标机械角与组 11 位置伺服共用 workbench-commands.js 的 angleSlider。滑块按度显示，数字框保留精度，只有单圈指针松开才请求原有确认。指针取消、控件失焦、切换模式或发送会话失效时丢弃本次松手请求。位置伺服分别保留四种模式在当前控件内的输入草稿，避免将单圈目标直接用作相对位移。参考固件为 4310 App 3.9.0，位置报文和工程格式未变。</p>
+<p>组 4 目标机械角与组 11 位置伺服共用 workbench-commands.js 的 angleSlider。滑块按度显示，数字框保留精度，只有单圈指针松开才请求原有确认。指针取消、控件失焦、切换模式或发送会话失效时丢弃本次松手请求。位置伺服分别保留四种模式在当前控件内的输入草稿，避免将单圈目标直接用作相对位移。参考固件为 4310 App 3.9.1，位置报文和工程格式未变。</p>
 <h3>工作区与开关反馈</h3>
 <p>组 2「电流环」内可直接操作阶跃捕获，默认排在主波形下方，原电压图仍可向下滚动查看。自定义工作页点工具栏「阶跃捕获」可定位或添加，任意组的空白区也可右键添加。可以拖动、缩放、删除。控件共用最后一次已读取的记录，切页不会重新触发。CSV 名自动带上轴、带宽、阻尼、齿槽、20k 和时间戳，沿用捕获时的设置。</p>
 <p>参考阻尼和齿槽补偿的开关旁显示板端回读，待发值与已确认状态分开。默认选择后点发送。固件拒绝修改时恢复已回读的实际值。状态未知时先检查 USB JustFloat 连接和版本。App 3.2.1 在 0x77 增加只读页 193，可在保留已捕获样本的同时查询当前开关。3.2.0 已冻结捕获时无法独立查询，请勿把历史快照当作当前值。</p>
 <p>当前会话保留各工作页输入与滚动位置。在线切组时，非活动组的原始波形按最近使用顺序缓存，最多 32 组、512 MiB 数据容量。切回后按本组采样时间续接，并标记恢复点。板端只上报当前组，离开期间没有该组新样本。跨组仍按段记录到磁盘。「清除波形」只清当前组。重新连接、加载 CSV 或历史记录会开启新的数据会话。未发输入与已读阶跃图不会作为实验数据写入工程，长期保存请导出 CSV。</p>
-<p>适用于桌面端 3.9.0 与工程格式 v1。桌面应用保留 koitoyuu 的个人头像和 4310 电机调试预设，也能用本地组接收其他设备的数据。本文前三节描述当前实现，末节给出后续界面设计。</p>
+<p>适用于桌面端 3.9.1 与工程格式 v1。桌面应用保留 koitoyuu 的个人头像和 4310 电机调试预设，也能用本地组接收其他设备的数据。本文前三节描述当前实现，末节给出后续界面设计。</p>
 <h2 id="section3">1. 系统边界与目录</h2>
 <div class="scroll"><table>
 <tr><th>层次</th><th>入口文件</th><th>责任</th></tr>

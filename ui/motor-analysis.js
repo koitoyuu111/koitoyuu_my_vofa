@@ -419,9 +419,9 @@
 
   function handoffReport(c){
     const [t,target,rpm,observer,ref,id,iq,d,q,integ,angle,torque,raw]=c,n=t.length;
-    const names=["非运行","对齐","强拖变速","强拖恒频","交接","闭环","反馈保护"];
-    const rows=[],events=[],notes=[],stage=Array.from(raw,Math.abs);
-    if(c.length!==13||stage.some(x=>!Number.isInteger(x)||x<60||x>66))throw Error("请核对组 13 交接阶段及通道顺序");
+    const names=["非运行","对齐","强拖变速","强拖恒频","交接","闭环","反馈保护","交还强拖","原向减速","电流卸载","低速确认","密集重捕获","反电势低","测速偏差","持续掉速","交接超时","低速确认超时"];
+    const rows=[],events=[],faults=[],notes=[],stage=Array.from(raw,Math.abs);
+    if(c.length!==13||stage.some(x=>!Number.isInteger(x)||x<60||x>76))throw Error("请核对组 13 交接阶段及通道顺序");
     const gap=k=>t[k]<=t[k-1]||t[k]-t[k-1]>=.01;
     const peak=(x,i,j)=>{const s=stats(x,i,j);return Math.max(Math.abs(s.lo),Math.abs(s.hi));};
     let invalid=0;
@@ -429,7 +429,19 @@
       j=i+1;
       const code=stage[i];
       if(raw[i]<0)invalid++;
-      if(code<62||code>65)continue;
+      if(code===66||code>=71){
+        // 停机后固件会清状态，仅从本次连续录波中取停机前的有效样本。
+        if(i&&stage[i-1]===code&&!gap(i))continue;
+        let a=i;
+        while(a>0&&!gap(a)&&t[i]-t[a-1]<=.100001&&raw[a-1]>=62&&raw[a-1]<=70&&raw[a-1]!==66)a--;
+        const k=i-1;
+        faults.push({code,label:names[code-60],time:t[i],before:a===i?null:{
+          label:names[stage[k]-60],ms:1000*(t[i]-t[a]),rpm:rpm[k],estimate:observer[k],
+          id:id[k],iq:iq[k],peak:peak(iq,a,i),angle:angle[k]*360/tau}});
+        if(faults.length>1000)throw Error("停机记录过多，请截取单次试验");
+        continue;
+      }
+      if(code<62)continue;
       while(j<n&&!gap(j)&&stage[j]===code){if(raw[j]<0)invalid++;j++;}
       rows.push({label:names[code-60],start:t[i],ms:1000*(t[j-1]-t[i]),angle:angle[i]*360/tau,
         id:peak(id,i,j),iq:peak(iq,i,j),d:peak(d,i,j),q:peak(q,i,j),integ:peak(integ,i,j),torque:peak(torque,i,j)});
@@ -437,14 +449,14 @@
       if(code!==64||!i||gap(i)||![62,63].includes(stage[i-1]))continue;
       let k=i;
       while(k<n&&(raw[k]===64||raw[k]===65)&&!gap(k))k++;
-      const end=k===n?"录波结束":gap(k)?"时间断点":stage[k]===66?"反馈保护":raw[k]<0?"参考无效":names[stage[k]-60];
+      const end=k===n?"录波结束":gap(k)?"时间断点":stage[k]===66||stage[k]>=71?names[stage[k]-60]:raw[k]<0?"参考无效":names[stage[k]-60];
       if(k>i)events.push(handoffMetrics(t,rpm,target,i,k,true,end));
     }
     if(invalid)notes.push("编码器无效 "+invalid+" 帧，电流表保留，切换测速不跨越无效帧。");
     if(stage.includes(66))notes.push("检测到反馈保护停机，请核对失锁、持续掉速或交接超时。");
     if(!events.length)notes.push("没有连续有效的强拖 → 交接边界，请从切入前开始录波。");
     notes.push("CH10 是观测转子系转矩电流投影，单位 A。强拖期仅供参考，不能当作轴端力矩。");
-    return {group:13,n,rows,events,notes};
+    return {group:13,n,rows,events,faults,notes};
   }
 
   // 组 5 的观测角与编码器角独立采样。只比较有效的同步帧，不跨阶段或断点拼接。
@@ -456,7 +468,7 @@
     let stationary=0;
     let skipped=0,invalid=0,used=0;
     if(c.length!==13||stage.some(x=>!Object.hasOwn(phase,x)))
-      throw Error("组 5 控制阶段无效。请使用 App 3.8.0～3.9.0 的组 5 录波，旧版 CH1 是 Park 角。");
+      throw Error("组 5 控制阶段无效。请使用 App 3.8.0～3.9.1 的组 5 录波，旧版 CH1 是 Park 角。");
     const gap=k=>t[k]<=t[k-1]||t[k]-t[k-1]>=.01;
     function measure(i,j,label){
       let sx=0,sy=0,ae=0,se=0,peak=0,mean=0,lock=0,events=0,e=0;
@@ -632,7 +644,7 @@
     if(h[0]==="time_s"&&h.length===13){
       if(h[1].includes("无感目标转速")&&h[11].includes("转矩电流投影")&&h[12].includes("无感交接阶段"))group=13;
       if(h[2].includes("Park实际电角度")||h[3].includes("SMO闭环转速差"))
-        throw Error("旧组 5 的 CH1 为 Park 角，无法还原编码器实测电角度。请用 3.9.0 重录。");
+        throw Error("旧组 5 的 CH1 为 Park 角，无法还原编码器实测电角度。请用 3.9.1 重录。");
       if(h[1].includes("SMO观测电角度")&&h[2].includes("编码器实测电角度")&&
          h[3].includes("最短电角差")&&h[7].includes("SMO控制阶段"))group=5;
     }

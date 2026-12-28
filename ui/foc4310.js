@@ -479,7 +479,17 @@
           60:{label:"非运行",color:"#777777"},61:{label:"对齐",color:"#a78320"},
           62:{label:"变速",color:"#ca8220"},63:{label:"恒频",color:"#337eb0"},
           64:{label:"交接",color:"#7750ce"},65:{label:"闭环",color:"#008870"},
-          66:{label:"反馈保护",color:"#c34232"}}]
+          66:{label:"反馈保护",color:"#c34232"},
+          67:{label:"交还强拖",color:"#337eb0"},
+          68:{label:"原向减速",color:"#337eb0"},
+          69:{label:"电流卸载",color:"#337eb0"},
+          70:{label:"低速确认",color:"#337eb0"},
+          71:{label:"密集重捕获",color:"#c34232"},
+          72:{label:"反电势低",color:"#c34232"},
+          73:{label:"测速偏差",color:"#c34232"},
+          74:{label:"持续掉速",color:"#c34232"},
+          75:{label:"交接超时",color:"#c34232"},
+          76:{label:"低速确认超时",color:"#c34232"}}]
       ],math:[],stateCh:null,umagCh:null
     }
   ];
@@ -588,6 +598,11 @@
 
   // 仅升级旧版组 5 的内置字段。保留自定义页、配色、用户命名和其余组。
   function upgradeSmo(p){
+    if(p?.operating_mode==="grp_13"&&p.channels?.[11]?.alias==="sl_phase"){
+      const ch=p.channels[11];
+      ch.enum_map={...JSON.parse(JSON.stringify(VOFA_GROUPS[13].channels[11][8])),...ch.enum_map};
+      return;
+    }
     if(p?.operating_mode!=="grp_5"||p.channels?.length<12||p.channels?.[6]?.alias==="smo_stage")return;
     const next={status_decode:{}};
     applyGroupToProfile(next,5);
@@ -1052,8 +1067,8 @@
           const session=epoch;
           const info=await invoke("tune_board",{epoch,action:"smo_version",before:[],values:[],confirmed:false});
           if(epoch!==session)return false;
-          if(grpIdx===13&&info.version!==30900)throw Error("无感交接需要 4310 App 3.9.0。");
-          if(![30800,30900].includes(info.version))throw Error("组 5 编码器对照需要 App 3.8.0～3.9.0。旧固件 CH1 为 Park 角。");
+          if(grpIdx===13&&![30900,30901].includes(info.version))throw Error("无感交接需要 4310 App 3.9.0～3.9.1。");
+          if(![30800,30900,30901].includes(info.version))throw Error("组 5 编码器对照需要 App 3.8.0～3.9.1。旧固件 CH1 为 Park 角。");
         }
         if(online&&grpIdx===12)await window.MitLab.read(epoch);
         if(online&&grpIdx===11)await window.ServoLab.read(epoch);

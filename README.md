@@ -1,8 +1,8 @@
-# Koitoyuu Scope · Windows x64 · 3.9.0
+# Koitoyuu Scope · Windows x64 · 3.9.1
 
 设备页支持补偿与前馈独立写入 Flash、六类一键测试。记录库支持确认后删除历史段。使用条件详见 docs/使用手册.md。
 
-4310 预设含 14 组，每帧上报其中一组的 12 路数据。配套 App 3.9.0。便携版启动文件是 Koitoyuu Scope.exe。FluxScope 是底层构建目标名称。
+4310 预设含 14 组，每帧上报其中一组的 12 路数据。配套 App 3.9.1。便携版启动文件是 Koitoyuu Scope.exe。FluxScope 是底层构建目标名称。
 
 - [使用手册](docs/使用手册.md)涵盖连接、工作区、录波、示波、烧录、辨识与三环试验。
 - [更新记录](CHANGELOG.md)按发布阶段排列，另有[上报通道速查](使用指南.md)和[固件指令速查](固件指令速查.md)。

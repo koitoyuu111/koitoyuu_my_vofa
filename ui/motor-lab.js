@@ -115,7 +115,7 @@
       try{
         const x=await window.__TAURI__.core.invoke("encoder_fit",{epoch:ep,action:write?"cogApply":"cogRead",expected:prev?.tag??0,values,confirmed:write});
         if(ep!==epoch)return;
-        if(![30400,30500,30501,30600,30700,30800,30900].includes(x?.version)||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
+        if(![30400,30500,30501,30600,30700,30800,30900,30901].includes(x?.version)||!Number.isInteger(x.tag)||!Number.isFinite(x.ratio)||!Number.isFinite(x.delayUs))
           throw Error("请核对固件版本和板端回读");
         if(write&&(Math.abs(x.ratio-values[0])>1e-5||Math.abs(x.delayUs-values[1])>.01))
           throw Error("读回值与设定不一致，请重新读取");
@@ -218,10 +218,16 @@
       add("p","沿切入方向计算。掉速取首 200 ms 相对入速的最大回落。峰值看首秒，恢复为极值后首次连续 100 ms 保持在参考 ±5% 内的起点。提前退出只统计已有帧。");
     }
     if(z.group===13){
+      if(z.faults.length){
+        table("停机前记录　·　RPM / A",["保护","停机 s","上个阶段","窗口 ms","实测","观测","Id","Iq","|Iq| 峰值","余角 °"],
+          z.faults.map(({code,label,time,before:b})=>[code+" "+label,fmt(time,4),b?.label??"—",
+            f(b?.ms),f(b?.rpm),f(b?.estimate),fmt(b?.id,4),fmt(b?.iq,4),fmt(b?.peak,4),f(b?.angle)]));
+        add("p","取停机前最后一个有效样本，电流峰值统计此前最多 100 ms。遇断点或编码器无效帧即截断，缺少历史时显示横线。");
+      }
       if(z.rows.length)table("交接电流绝对峰值　·　A",["阶段","起点 s","跨度 ms","初始角 °","Id","Iq","Id 参考","Iq 参考","速度积分","转矩投影"],
         z.rows.map(r=>[r.label,fmt(r.start,4),f(r.ms),f(r.angle),...[r.id,r.iq,r.d,r.q,r.integ,r.torque].map(x=>fmt(x,4))]));
       for(const note of z.notes)add("p",note);
-      get("[data-copy]").disabled=!z.rows.length;
+      get("[data-copy]").disabled=!z.rows.length&&!z.faults.length;
       return;
     }
     if(z.group===5){
